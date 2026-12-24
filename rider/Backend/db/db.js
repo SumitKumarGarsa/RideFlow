@@ -1,37 +1,24 @@
-const mongoose = require('mongoose');
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const path = require('path');
+const { startDatabase, stopDatabase, getDbMeta } = require(path.resolve(__dirname, '../../database/engine'));
+const { ensureIndexes } = require(path.resolve(__dirname, '../../database/indexes'));
+const { seedDatabase } = require(path.resolve(__dirname, '../../database/seedRunner'));
 
-let mongod = null;
+async function connectToDb(overrideModeOrUri, { skipSeed = false } = {}) {
+    const meta = await startDatabase(overrideModeOrUri);
+    await ensureIndexes();
 
-async function connectToDb(overrideUri) {
-    let uri = overrideUri || process.env.DB_CONNECT;
-
-    const isPlaceholder =
-        !uri ||
-        uri.includes('<username>') ||
-        uri.includes('<password>') ||
-        uri.includes('your_') ||
-        uri.trim() === '';
-
-    if (isPlaceholder) {
-        console.log('No real DB_CONNECT found — starting in-memory MongoDB for development...');
-        mongod = await MongoMemoryServer.create();
-        uri = mongod.getUri();
-        console.log(`In-memory MongoDB running at: ${uri}`);
+    // Auto-seed idempotently only for persistent-local / remote dev boots (tests opt out with 'memory')
+    if (!skipSeed && meta.mode !== 'in-memory') {
+        await seedDatabase();
     }
 
-    await mongoose.connect(uri);
-    console.log('Connected to MongoDB');
-    return mongoose.connection;
+    return meta;
 }
 
 async function disconnectFromDb() {
-    await mongoose.disconnect();
-    if (mongod) {
-        await mongod.stop();
-        mongod = null;
-    }
+    await stopDatabase();
 }
 
 module.exports = connectToDb;
 module.exports.disconnectFromDb = disconnectFromDb;
+module.exports.getDbMeta = getDbMeta;

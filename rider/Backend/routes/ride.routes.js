@@ -26,6 +26,11 @@ router.get(
 
 router.get('/active', authMiddleware.authUser, rideController.getActiveRide);
 router.get('/history', authMiddleware.authUser, rideController.getHistory);
+router.get('/captains-nearby', rideController.getNearbyCaptains);
+router.post('/dev/assign-captain', authMiddleware.authUser, rideController.devAssignCaptain);
+router.post('/dev/advance', authMiddleware.authUser, rideController.devAdvanceRide);
+router.post('/dev/simulate-move', authMiddleware.authUser, rideController.devSimulateMove);
+router.post('/dev/stop-simulate', authMiddleware.authUser, rideController.devStopSimulateMove);
 
 router.post(
     '/cancel',
@@ -47,6 +52,8 @@ router.post(
     body('text').isString().isLength({ min: 1, max: 400 }).withMessage('Message text required'),
     rideController.sendMessage
 );
+router.post('/:rideId/sos', authMiddleware.authUser, rideController.triggerSos);
+router.post('/:rideId/support', authMiddleware.authUser, rideController.createSupportTicket);
 
 router.post(
     '/confirm',

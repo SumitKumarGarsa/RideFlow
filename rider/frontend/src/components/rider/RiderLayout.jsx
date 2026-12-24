@@ -14,6 +14,7 @@ import {
 import BrandMark from './BrandMark';
 import ToastHost from './ToastHost';
 import { useRiderStore } from '../../context/RiderStoreContext';
+import { DRIVER_APP_URL } from '../../services/api';
 
 const NAV_ITEMS = [
   { to: '/home', label: 'Ride', icon: Map },
@@ -23,7 +24,7 @@ const NAV_ITEMS = [
 ];
 
 export default function RiderLayout({ children, fullBleedMap = false }) {
-  const { theme, toggleTheme, rider, passActive, activeRide, backendConnected } = useRiderStore();
+  const { theme, toggleTheme, rider, passActive, activeRide, backendConnected, dbMode } = useRiderStore();
   const location = useLocation();
 
   const initials = rider?.name
@@ -82,10 +83,18 @@ export default function RiderLayout({ children, fullBleedMap = false }) {
                 ? 'bg-transit-light text-transit border-transit-border'
                 : 'bg-[var(--bg-stone)] text-[var(--ink-muted)] rf-divider'
             }`}
-            title={backendConnected ? 'Connected to RideFlow Backend API' : 'Offline — local state mode'}
+            title={
+              backendConnected
+                ? `Connected to RideFlow API (${dbMode || 'MongoDB'})`
+                : 'Offline — local state mode'
+            }
           >
             <span className={`w-1.5 h-1.5 rounded-full ${backendConnected ? 'bg-transit' : 'bg-[var(--ink-muted)]'}`} />
-            {backendConnected ? 'API Live' : 'Local'}
+            {backendConnected
+              ? dbMode === 'persistent-local'
+                ? 'DB Live'
+                : 'API Live'
+              : 'Local'}
           </span>
 
           {passActive && (
@@ -98,12 +107,12 @@ export default function RiderLayout({ children, fullBleedMap = false }) {
             </Link>
           )}
 
-          <Link
-            to="/captain-login"
+          <a
+            href={DRIVER_APP_URL}
             className="hidden lg:inline-flex items-center px-3 py-1.5 rounded-lg text-[12px] font-semibold text-[var(--ink-soft)] hover:text-[var(--ink)] hover:bg-[var(--bg-stone)] transition-colors"
           >
             Drive with us
-          </Link>
+          </a>
 
           <button
             onClick={toggleTheme}

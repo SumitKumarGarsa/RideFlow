@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { X, Send, ShieldCheck } from 'lucide-react';
 import { useRiderStore } from '../../context/RiderStoreContext';
-import { CHAT_QUICK_REPLIES } from '../../data/mockData';
+import { CHAT_QUICK_REPLIES } from '../../data/catalog';
 
 export default function ChatDrawer({ onClose }) {
   const { activeRide, chatMessages, sendChatMessage } = useRiderStore();

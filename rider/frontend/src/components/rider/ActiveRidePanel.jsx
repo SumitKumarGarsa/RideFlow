@@ -10,8 +10,7 @@ import {
   Copy,
   Users,
   XCircle,
-  CheckCircle2,
-  Navigation,
+  Radio,
 } from 'lucide-react';
 import { useRiderStore } from '../../context/RiderStoreContext';
 import { formatINR } from '../../utils/fareEngine';
@@ -24,7 +23,7 @@ export default function ActiveRidePanel({
   onOpenSplit,
   onOpenCancel,
 }) {
-  const { activeRide, advanceRideStatus, chatMessages, toast } = useRiderStore();
+  const { activeRide, chatMessages, liveCaptainLocation, toast } = useRiderStore();
 
   if (!activeRide || activeRide.status === 'pending') return null;
 
@@ -38,12 +37,13 @@ export default function ActiveRidePanel({
   };
 
   const remainingMin = isOngoing
-    ? Math.max(1, Math.ceil((1 - (activeRide.progress || 0)) * activeRide.durationMin))
-    : activeRide.etaToPickupMin;
+    ? liveCaptainLocation?.etaMin ??
+      Math.max(1, Math.ceil((1 - (activeRide.progress || 0)) * activeRide.durationMin))
+    : liveCaptainLocation?.etaMin ?? activeRide.etaToPickupMin;
+  const remainingKm = liveCaptainLocation?.distanceKm;
 
   return (
     <div className="flex flex-col gap-3.5">
-      {/* Live Status Banner */}
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.06em] mb-1">
@@ -57,22 +57,33 @@ export default function ActiveRidePanel({
                 ? 'Captain on the way'
                 : isArrived
                 ? 'Captain arrived'
-                : 'Trip in progress'}
+                : isOngoing
+                ? 'Trip in progress'
+                : 'Trip completed'}
             </span>
           </div>
           <h2 className="text-[20px] font-extrabold text-[var(--ink)] tracking-[-0.025em] leading-tight tabular-nums">
             {isArriving
-              ? `Arriving in ${remainingMin} min`
+              ? remainingMin === 0
+                ? 'Pulling up now'
+                : remainingMin > 0
+                ? `Arriving in ${remainingMin} min`
+                : 'En route to pickup'
               : isArrived
               ? 'Meet at pickup pin'
               : activeRide.status === 'completed'
               ? 'Trip completed'
               : `${remainingMin} min to drop-off`}
           </h2>
+          {remainingKm != null && (isArriving || isOngoing) && (
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-transit mt-0.5 tabular-nums">
+              <Radio className="w-3 h-3 animate-pulse" />
+              <span>LIVE GPS · {remainingKm.toFixed(2)} km away</span>
+            </div>
+          )}
         </div>
 
-        {/* Share PIN / OTP */}
-        {(isArriving || isArrived) && (
+        {(isArriving || isArrived) && activeRide.otp && (
           <button
             type="button"
             onClick={copyOtp}
@@ -90,7 +101,6 @@ export default function ActiveRidePanel({
         )}
       </div>
 
-      {/* Live Progress Track */}
       <div className="w-full h-1.5 rounded-full bg-[var(--bg-stone)] overflow-hidden">
         <motion.div
           className={`h-full rounded-full ${isOngoing ? 'bg-[var(--ink)]' : 'bg-transit'}`}
@@ -99,7 +109,6 @@ export default function ActiveRidePanel({
         />
       </div>
 
-      {/* Captain & Vehicle Card */}
       <div className="p-3.5 rounded-xl bg-[var(--bg-stone)] border rf-divider flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="relative shrink-0">
@@ -136,7 +145,6 @@ export default function ActiveRidePanel({
         </div>
       </div>
 
-      {/* Quick Action Bar */}
       <div className="grid grid-cols-4 gap-2">
         <button
           type="button"
@@ -150,14 +158,17 @@ export default function ActiveRidePanel({
           )}
         </button>
 
-        <button
-          type="button"
-          onClick={() => toast(`Calling ${activeRide.captain?.name.split(' ')[0]} (demo masked call)…`, 'neutral')}
+        <a
+          href="tel:112"
+          onClick={(e) => {
+            e.preventDefault();
+            toast('Masked calling is enabled after telephony gateway configuration', 'neutral');
+          }}
           className="py-2.5 px-2 rounded-xl rf-btn-secondary flex flex-col items-center gap-1 text-[11px] font-semibold"
         >
           <Phone className="w-4 h-4" />
           <span>Call</span>
-        </button>
+        </a>
 
         <button
           type="button"
@@ -178,7 +189,6 @@ export default function ActiveRidePanel({
         </button>
       </div>
 
-      {/* Trip Route & Fare Summary */}
       <div className="p-3 rounded-xl border rf-divider bg-[var(--bg)] space-y-2.5">
         <div className="flex items-start gap-2.5">
           <span className="w-2 h-2 rounded-full bg-transit mt-1.5 shrink-0" />
@@ -218,7 +228,6 @@ export default function ActiveRidePanel({
         )}
       </div>
 
-      {/* Ongoing extra action: Split Fare / Cancel */}
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -236,42 +245,6 @@ export default function ActiveRidePanel({
             <XCircle className="w-3.5 h-3.5" /> Cancel ride
           </button>
         )}
-      </div>
-
-      {/* Manual Driver Status Controls (never auto-advances or auto-completes!) */}
-      <div className="pt-2 border-t rf-divider border-dashed flex items-center justify-between gap-2 flex-wrap">
-        <span className="text-[10px] font-semibold text-[var(--ink-muted)] uppercase tracking-[0.04em]">
-          Driver Step Control
-        </span>
-        <div className="flex items-center gap-1.5">
-          {isArriving && (
-            <button
-              type="button"
-              onClick={() => advanceRideStatus('arrived')}
-              className="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-[var(--bg-stone)] border rf-divider hover:border-[var(--ink)] text-[var(--ink)] inline-flex items-center gap-1"
-            >
-              <Navigation className="w-3 h-3" /> Captain arrived
-            </button>
-          )}
-          {(isArriving || isArrived) && (
-            <button
-              type="button"
-              onClick={() => advanceRideStatus('ongoing')}
-              className="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-transit text-white hover:opacity-90 inline-flex items-center gap-1"
-            >
-              <CheckCircle2 className="w-3 h-3" /> Verify PIN & Start
-            </button>
-          )}
-          {isOngoing && (
-            <button
-              type="button"
-              onClick={() => advanceRideStatus('completed')}
-              className="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-[var(--ink)] text-[var(--bg)] hover:opacity-90 inline-flex items-center gap-1"
-            >
-              <CheckCircle2 className="w-3 h-3" /> Complete trip
-            </button>
-          )}
-        </div>
       </div>
     </div>
   );

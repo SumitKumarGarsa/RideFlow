@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import RiderLayout from '../../components/rider/RiderLayout';
 import { useRiderStore } from '../../context/RiderStoreContext';
-import { PLACES } from '../../data/mockData';
+import { PLACES } from '../../data/catalog';
 
 const ICONS = {
   home: Home,

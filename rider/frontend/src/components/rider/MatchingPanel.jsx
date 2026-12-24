@@ -1,9 +1,10 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Radio, UserCheck, ShieldCheck } from 'lucide-react';
+import { Radio, ShieldCheck, ExternalLink } from 'lucide-react';
 import { useRiderStore } from '../../context/RiderStoreContext';
 import VehicleIcon from './VehicleIcon';
 import { formatINR } from '../../utils/fareEngine';
+import { DRIVER_APP_URL } from '../../services/api';
 
 export default function MatchingPanel() {
   const {
@@ -12,8 +13,6 @@ export default function MatchingPanel() {
     pickup,
     effectiveDestination,
     activeRide,
-    backendConnected,
-    simulateCaptainAccept,
     cancelActiveOrSearch,
   } = useRiderStore();
 
@@ -30,7 +29,7 @@ export default function MatchingPanel() {
         <div>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.06em] text-transit mb-1">
             <Radio className="w-3.5 h-3.5 animate-pulse" />
-            <span>{backendConnected ? 'Live request sent' : 'Request pending'}</span>
+            <span>Live request broadcasted</span>
           </div>
           <h2 className="text-[19px] font-extrabold text-[var(--ink)] tracking-[-0.02em] leading-tight">
             Waiting for a captain
@@ -43,7 +42,6 @@ export default function MatchingPanel() {
         <VehicleIcon type={displayVehicleId} className="w-16 h-10" />
       </div>
 
-      {/* Subtle Scanning Bar */}
       <div className="w-full h-1.5 rounded-full bg-[var(--bg-stone)] overflow-hidden">
         <motion.div
           className="h-full w-1/3 rounded-full bg-[var(--ink)]"
@@ -52,7 +50,6 @@ export default function MatchingPanel() {
         />
       </div>
 
-      {/* Explicit Status Card (never auto-completes without driver action!) */}
       <div className="p-3.5 rounded-xl bg-[var(--bg-stone)] border rf-divider space-y-2.5 text-[12.5px]">
         <div className="flex items-center gap-2.5">
           <span className="w-2 h-2 rounded-full bg-transit shrink-0" />
@@ -65,9 +62,7 @@ export default function MatchingPanel() {
         <div className="pt-2 border-t rf-divider flex items-center justify-between text-[11.5px]">
           <span className="inline-flex items-center gap-1.5 text-[var(--ink-muted)] font-medium">
             <ShieldCheck className="w-3.5 h-3.5 text-transit" />
-            {backendConnected
-              ? 'Stored in DB — waiting for driver app'
-              : 'Staying pending until captain accepts'}
+            Saved in MongoDB · waiting for driver
           </span>
           {rideOtp && (
             <span className="font-mono font-bold text-[var(--ink)] bg-[var(--bg)] border rf-divider px-2 py-0.5 rounded">
@@ -85,19 +80,14 @@ export default function MatchingPanel() {
         Cancel request
       </button>
 
-      {/* Manual Test Action (never auto-runs!) */}
-      <div className="pt-2 border-t rf-divider border-dashed flex items-center justify-between gap-2">
-        <span className="text-[10.5px] font-semibold text-[var(--ink-muted)] uppercase tracking-[0.04em]">
-          No driver connected?
-        </span>
-        <button
-          type="button"
-          onClick={simulateCaptainAccept}
-          className="px-3 py-1.5 rounded-lg bg-[var(--ink)] text-[var(--bg)] text-[11.5px] font-bold hover:opacity-90 inline-flex items-center gap-1.5 transition-opacity"
-        >
-          <UserCheck className="w-3.5 h-3.5" /> Assign Demo Captain
-        </button>
-      </div>
+      <a
+        href={DRIVER_APP_URL}
+        target="_blank"
+        rel="noreferrer"
+        className="text-center text-[11.5px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] inline-flex items-center justify-center gap-1"
+      >
+        Open Driver Portal to accept <ExternalLink className="w-3 h-3" />
+      </a>
     </div>
   );
 }

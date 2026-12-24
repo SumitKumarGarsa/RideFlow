@@ -74,6 +74,9 @@ export default function ActivityPage() {
           <div className="relative w-full sm:w-64">
             <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
+              id="activity-search"
+              name="activitySearch"
+              aria-label="Search trips by place or ID"
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}

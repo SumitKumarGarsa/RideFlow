@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useRiderStore } from '../../context/RiderStoreContext';
-import { CANCEL_REASONS } from '../../data/mockData';
+import { CANCEL_REASONS } from '../../data/catalog';
 
 export default function CancelRideModal({ onClose }) {
   const { cancelActiveOrSearch, passActive } = useRiderStore();

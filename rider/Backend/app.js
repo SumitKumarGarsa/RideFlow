@@ -8,14 +8,22 @@ const userRoutes = require('./routes/user.routes');
 const captainRoutes = require('./routes/captain.routes');
 const mapsRoutes = require('./routes/maps.routes');
 const rideRoutes = require('./routes/ride.routes');
+const { getDbMeta } = require('./db/db');
+const userModel = require('./models/user.model');
+const captainModel = require('./models/captain.model');
+const rideModel = require('./models/ride.model');
 
 const app = express();
 
 const allowedOrigins = [
     'http://localhost:5173',
     'http://127.0.0.1:5173',
+    'http://localhost:5174',
+    'http://127.0.0.1:5174',
     'http://localhost:4173',
+    'http://localhost:4174',
     process.env.FRONTEND_URL,
+    process.env.DRIVER_FRONTEND_URL,
 ].filter(Boolean);
 
 app.use(
@@ -35,10 +43,33 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
-app.get('/health', (req, res) => {
+app.get('/health', async (req, res) => {
+    const meta = getDbMeta();
+    let counts = null;
+    if (meta.connected) {
+        try {
+            const [users, captains, rides] = await Promise.all([
+                userModel.countDocuments(),
+                captainModel.countDocuments(),
+                rideModel.countDocuments(),
+            ]);
+            counts = { users, captains, rides };
+        } catch {
+            counts = null;
+        }
+    }
     res.status(200).json({
         status: 'ok',
         service: 'rideflow-rider-backend',
+        database: {
+            mode: meta.mode,
+            dbName: meta.dbName,
+            connected: meta.connected,
+            counts,
+        },
+        mapsApiConfigured: Boolean(
+            process.env.GOOGLE_MAPS_API && !process.env.GOOGLE_MAPS_API.includes('your_')
+        ),
         timestamp: new Date().toISOString(),
     });
 });

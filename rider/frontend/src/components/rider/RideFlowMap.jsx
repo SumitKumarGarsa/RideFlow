@@ -1,30 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Crosshair, Plus, Minus, MapPin, Navigation } from 'lucide-react';
-import { DEFAULT_CENTER } from '../../data/mockData';
+import { DEFAULT_CENTER } from '../../data/catalog';
 import { interpolateAlongPath, buildSmoothRoute } from '../../utils/fareEngine';
 import { useRiderStore } from '../../context/RiderStoreContext';
 
 const OSM_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
-function createNearbyVehicles(center) {
-  const offsets = [
-    { id: 'nv-1', type: 'moto', dLat: 0.0095, dLng: 0.0112, rot: 45 },
-    { id: 'nv-2', type: 'auto', dLat: -0.0111, dLng: 0.0088, rot: 120 },
-    { id: 'nv-3', type: 'go', dLat: 0.0068, dLng: -0.0148, rot: 210 },
-    { id: 'nv-4', type: 'ev', dLat: -0.0089, dLng: -0.0104, rot: 300 },
-    { id: 'nv-5', type: 'premier', dLat: 0.0152, dLng: -0.0048, rot: 95 },
-    { id: 'nv-6', type: 'moto', dLat: -0.0048, dLng: 0.0175, rot: 185 },
-    { id: 'nv-7', type: 'auto', dLat: 0.0124, dLng: 0.0149, rot: 255 },
-  ];
-  return offsets.map((o) => ({
-    ...o,
-    lat: center[0] + o.dLat,
-    lng: center[1] + o.dLng,
-  }));
-}
-
-function vehicleMarkerHtml(type, isActiveCaptain = false, isDark = false) {
+function vehicleMarkerHtml(type, isActiveCaptain = false, isDark = false, heading = 0) {
   const bg = isActiveCaptain
     ? '#111111'
     : isDark
@@ -39,9 +22,9 @@ function vehicleMarkerHtml(type, isActiveCaptain = false, isDark = false) {
     : isDark
     ? '#F5F5F2'
     : '#111111';
-  const size = isActiveCaptain ? 38 : 30;
+  const size = isActiveCaptain ? 40 : 30;
   const svg = isActiveCaptain
-    ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>`
+    ? `<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" style="transform:rotate(${heading}deg);transition:transform 280ms ease-out;"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>`
     : type === 'moto'
     ? `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17.5" r="3"/><circle cx="18.5" cy="17.5" r="3"/><path d="M15 6h2l2 6.5M5.5 17.5l3-6h6l4 6M11 11.5L9.5 8H7"/></svg>`
     : type === 'auto'
@@ -113,6 +96,8 @@ export default function RideFlowMap({
     routeInfo,
     bookingStage,
     activeRide,
+    nearbyCaptains,
+    liveCaptainLocation,
     pinMode,
     setPinMode,
     toast,
@@ -126,8 +111,9 @@ export default function RideFlowMap({
   const markersLayerRef = useRef(null);
   const vehiclesLayerRef = useRef(null);
   const captainMarkerRef = useRef(null);
-  const nearbyVehiclesRef = useRef(createNearbyVehicles(pickup?.coords || DEFAULT_CENTER));
+  const captainAnimRef = useRef({ raf: null, current: null });
   const [tileError, setTileError] = useState(false);
+  const [followCaptain, setFollowCaptain] = useState(true);
 
   const isDark = theme === 'dark';
 
@@ -373,12 +359,14 @@ export default function RideFlowMap({
     previewDest,
   ]);
 
-  // Animate active captain marker smoothly
+  // Smoothly glide & rotate active captain marker from live Socket.IO GPS packets
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
     if (!activeRide || activeRide.status === 'completed' || activeRide.status === 'pending' || !activeRide.captain) {
+      if (captainAnimRef.current.raf) cancelAnimationFrame(captainAnimRef.current.raf);
+      captainAnimRef.current.current = null;
       if (captainMarkerRef.current) {
         map.removeLayer(captainMarkerRef.current);
         captainMarkerRef.current = null;
@@ -386,61 +374,86 @@ export default function RideFlowMap({
       return;
     }
 
-    const pos =
-      activeRide.status === 'arriving'
-        ? interpolateAlongPath(activeRide.pickupApproach, activeRide.progress || 0)
-        : activeRide.status === 'arrived'
-        ? activeRide.pickup.coords
-        : interpolateAlongPath(activeRide.routePath, activeRide.progress || 0);
+    const targetPos = liveCaptainLocation?.location
+      ? [liveCaptainLocation.location.ltd, liveCaptainLocation.location.lng]
+      : activeRide.status === 'arriving'
+      ? interpolateAlongPath(activeRide.pickupApproach, activeRide.progress || 0)
+      : activeRide.status === 'arrived'
+      ? activeRide.pickup.coords
+      : interpolateAlongPath(activeRide.routePath, activeRide.progress || 0);
 
+    const heading = liveCaptainLocation?.heading || 0;
     const icon = L.divIcon({
       className: '',
-      html: vehicleMarkerHtml(activeRide.vehicleId, true, isDark),
-      iconSize: [34, 34],
-      iconAnchor: [17, 17],
+      html: vehicleMarkerHtml(activeRide.vehicleId, true, isDark, heading),
+      iconSize: [40, 40],
+      iconAnchor: [20, 20],
     });
 
     if (!captainMarkerRef.current) {
-      captainMarkerRef.current = L.marker(pos, { icon, zIndexOffset: 900 }).addTo(map);
-    } else {
-      captainMarkerRef.current.setLatLng(pos);
-      captainMarkerRef.current.setIcon(icon);
+      captainMarkerRef.current = L.marker(targetPos, { icon, zIndexOffset: 900 }).addTo(map);
+      captainAnimRef.current.current = targetPos;
+      return;
     }
-  }, [activeRide?.progress, activeRide?.status, activeRide?.vehicleId, isDark]);
 
-  // Drift nearby ambient fleet vehicles gently
+    captainMarkerRef.current.setIcon(icon);
+
+    // Animate marker smoothly over ~580ms between consecutive GPS pings
+    const startPos = captainAnimRef.current.current || targetPos;
+    const startTime = performance.now();
+    const duration = 580;
+
+    if (captainAnimRef.current.raf) cancelAnimationFrame(captainAnimRef.current.raf);
+
+    const step = (now) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      // ease-out cubic
+      const eased = 1 - Math.pow(1 - t, 3);
+      const lat = startPos[0] + (targetPos[0] - startPos[0]) * eased;
+      const lng = startPos[1] + (targetPos[1] - startPos[1]) * eased;
+      captainAnimRef.current.current = [lat, lng];
+      captainMarkerRef.current?.setLatLng([lat, lng]);
+      if (t < 1) {
+        captainAnimRef.current.raf = requestAnimationFrame(step);
+      }
+    };
+    captainAnimRef.current.raf = requestAnimationFrame(step);
+
+    if (followCaptain && liveCaptainLocation?.location) {
+      map.panTo(targetPos, { animate: true, duration: 0.55 });
+    }
+  }, [
+    liveCaptainLocation?.location?.ltd,
+    liveCaptainLocation?.location?.lng,
+    liveCaptainLocation?.heading,
+    activeRide?.progress,
+    activeRide?.status,
+    activeRide?.vehicleId,
+    followCaptain,
+    isDark,
+  ]);
+
+  // Render strictly real MongoDB active captains (zero fake drifting markers!)
   useEffect(() => {
     const layer = vehiclesLayerRef.current;
     if (!layer) return;
+    layer.clearLayers();
+    if (activeRide || (!previewOnly && rideCategory === 'outstation')) return;
 
-    const render = () => {
-      layer.clearLayers();
-      if (activeRide || (!previewOnly && rideCategory === 'outstation')) return;
-      nearbyVehiclesRef.current.forEach((v) => {
-        L.marker([v.lat, v.lng], {
+    (nearbyCaptains || [])
+      .filter((c) => c.location?.ltd != null && c.location?.lng != null)
+      .forEach((c) => {
+        L.marker([c.location.ltd, c.location.lng], {
           interactive: false,
           icon: L.divIcon({
             className: '',
-            html: vehicleMarkerHtml(v.type, false, isDark),
+            html: vehicleMarkerHtml(c.vehicle?.vehicleType || 'go', false, isDark),
             iconSize: [30, 30],
             iconAnchor: [15, 15],
           }),
         }).addTo(layer);
       });
-    };
-
-    render();
-    const timer = setInterval(() => {
-      nearbyVehiclesRef.current = nearbyVehiclesRef.current.map((v) => ({
-        ...v,
-        lat: v.lat + (Math.random() - 0.5) * 0.00055,
-        lng: v.lng + (Math.random() - 0.5) * 0.00055,
-      }));
-      render();
-    }, 2600);
-
-    return () => clearInterval(timer);
-  }, [isDark, activeRide, rideCategory, previewOnly]);
+  }, [isDark, activeRide, rideCategory, previewOnly, nearbyCaptains]);
 
   const handleRecenter = () => {
     const map = mapRef.current;
@@ -503,12 +516,26 @@ export default function RideFlowMap({
         </div>
       )}
 
-      {/* Compact legend pill on desktop bottom-center when idle */}
+      {/* Compact legend pill on desktop bottom-right when idle OR Follow toggle during active ride */}
+      {showControls && !previewOnly && activeRide && activeRide.captain && (
+        <button
+          type="button"
+          onClick={() => setFollowCaptain((v) => !v)}
+          className={`hidden lg:inline-flex items-center gap-2 absolute bottom-8 right-16 z-[450] px-3 py-1.5 rounded-full border shadow-pill text-[11.5px] font-bold transition-colors ${
+            followCaptain
+              ? 'bg-[var(--ink)] text-[var(--bg)] border-transparent'
+              : 'rf-panel text-[var(--ink-soft)]'
+          }`}
+        >
+          <span className={`w-1.5 h-1.5 rounded-full ${followCaptain ? 'bg-transit animate-pulse' : 'bg-[var(--ink-muted)]'}`} />
+          {followCaptain ? 'Following captain' : 'Follow captain'}
+        </button>
+      )}
       {showControls && !previewOnly && !destination && !activeRide && (
         <div className="hidden lg:flex items-center gap-3 absolute bottom-8 right-16 z-[400] px-3 py-1.5 rounded-full rf-panel shadow-pill text-[11px] font-medium text-[var(--ink-soft)]">
           <span className="inline-flex items-center gap-1.5">
             <Navigation className="w-3 h-3 text-transit" />
-            28 captains nearby
+            {nearbyCaptains?.length || 0} captains online
           </span>
           <span className="w-px h-3 bg-[var(--line)]" />
           <span>Delhi NCR · Live</span>

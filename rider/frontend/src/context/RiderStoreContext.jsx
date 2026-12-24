@@ -5,13 +5,8 @@ import {
   OUTSTATION_DESTINATIONS,
   RENTAL_PACKAGES,
   VEHICLE_FLEET,
-  CAPTAIN_POOL,
-  INITIAL_SAVED_PLACES,
-  INITIAL_PAYMENT_METHODS,
-  INITIAL_TRANSACTIONS,
-  INITIAL_TRIP_HISTORY,
-  INITIAL_TRUSTED_CONTACTS,
-} from '../data/mockData';
+  PAYMENT_METHODS,
+} from '../data/catalog';
 import {
   computeRouteMetrics,
   buildSmoothRoute,
@@ -19,8 +14,6 @@ import {
   calculateRentalQuotes,
   calculateOutstationQuotes,
   evaluatePromo,
-  generateOtp,
-  generateRideId,
 } from '../utils/fareEngine';
 import {
   API_BASE_URL,
@@ -31,32 +24,6 @@ import {
 } from '../services/api';
 
 const RiderStoreContext = createContext(null);
-
-const STORAGE_KEYS = {
-  theme: 'rideflow_theme',
-  session: 'rideflow_rider_session',
-  savedPlaces: 'rideflow_saved_places',
-  history: 'rideflow_trip_history',
-  wallet: 'rideflow_wallet_balance',
-  payLaterUsed: 'rideflow_paylater_used',
-  transactions: 'rideflow_transactions',
-  payments: 'rideflow_payment_methods',
-  contacts: 'rideflow_trusted_contacts',
-  prefs: 'rideflow_preferences',
-  pass: 'rideflow_pass_active',
-  activeRide: 'rideflow_active_ride',
-};
-
-const PAYLATER_LIMIT = 2000;
-
-function readStorage(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
-}
 
 function mapServerRideToUi(doc) {
   if (!doc) return null;
@@ -83,31 +50,30 @@ function mapServerRideToUi(doc) {
   const cap = doc.captain
     ? {
         id: doc.captain._id || doc.captain.id,
-        name: `${doc.captain.fullname?.firstname || ''} ${doc.captain.fullname?.lastname || ''}`.trim() || 'Captain',
-        initials: `${doc.captain.fullname?.firstname?.[0] || 'C'}${doc.captain.fullname?.lastname?.[0] || ''}`.toUpperCase(),
-        rating: doc.captain.rating || 4.92,
-        trips: doc.captain.trips || 120,
+        name: `${doc.captain.fullname?.firstname || ''} ${doc.captain.fullname?.lastname || ''}`.trim(),
+        initials: `${doc.captain.fullname?.firstname?.[0] || ''}${doc.captain.fullname?.lastname?.[0] || ''}`.toUpperCase(),
+        rating: doc.captain.rating || 0,
+        trips: doc.captain.trips || 0,
         verified: true,
       }
     : null;
 
-  const vehicle = doc.captain?.vehicle || {
-    model: 'Standard Vehicle',
-    color: 'Silver',
-    plate: 'DL 01 RF 0001',
-  };
+  const captainLocation =
+    doc.captain?.location?.ltd != null && doc.captain?.location?.lng != null
+      ? { ltd: doc.captain.location.ltd, lng: doc.captain.location.lng }
+      : null;
+
+  const fleetMatch = VEHICLE_FLEET.find((v) => v.id === (doc.vehicleType || 'go'));
 
   const routePath =
     doc.category === 'rental'
       ? buildSmoothRoute([[pCoords[0] + 0.011, pCoords[1] - 0.013], pCoords], 14)
       : buildSmoothRoute([pCoords, dCoords]);
 
-  const pickupApproach = buildSmoothRoute(
-    [[pCoords[0] + 0.011, pCoords[1] - 0.013], pCoords],
-    14
-  );
-
-  const fleetMatch = VEHICLE_FLEET.find((v) => v.id === (doc.vehicleType || 'go'));
+  const pickupApproach =
+    captainLocation
+      ? buildSmoothRoute([[captainLocation.ltd, captainLocation.lng], pCoords], 14)
+      : [];
 
   return {
     id: doc.rideCode || doc._id,
@@ -121,19 +87,20 @@ function mapServerRideToUi(doc) {
           hour: 'numeric',
           minute: '2-digit',
         })
-      : 'Just now',
+      : '',
     pickup: { ...pickupObj, coords: pCoords },
     destination: { ...destObj, coords: dCoords },
     stops: doc.stops || [],
     routePath,
     pickupApproach,
     vehicleId: doc.vehicleType || 'go',
-    vehicleName: fleetMatch?.name || doc.vehicleType || 'Cab Go',
-    vehicle,
+    vehicleName: fleetMatch?.name || doc.vehicleType,
+    vehicle: doc.captain?.vehicle || null,
     captain: cap,
+    captainLocation,
     distanceKm: Number(((doc.distance || 0) / 1000).toFixed(1)),
     durationMin: Math.max(1, Math.round((doc.duration || 600) / 60)),
-    etaToPickupMin: uiStatus === 'arrived' ? 0 : 3,
+    etaToPickupMin: uiStatus === 'arrived' ? 0 : 0,
     baseFare: doc.baseFare || 0,
     distanceFare: doc.distanceFare || 0,
     timeFare: doc.timeFare || 0,
@@ -154,107 +121,35 @@ function mapServerRideToUi(doc) {
 }
 
 export function RiderStoreProvider({ children }) {
-  // Theme (light default — architectural daylight UI)
-  const [theme, setTheme] = useState(() => readStorage(STORAGE_KEYS.theme, 'light'));
+  const [theme, setTheme] = useState(() => localStorage.getItem('rideflow_theme') || 'light');
   const [backendConnected, setBackendConnected] = useState(false);
+  const [dbMode, setDbMode] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
 
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') root.classList.add('dark');
-    else root.classList.remove('dark');
-    localStorage.setItem(STORAGE_KEYS.theme, JSON.stringify(theme));
-  }, [theme]);
-
-  const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
-  }, []);
-
-  // Auth / Rider profile
-  const [rider, setRider] = useState(() =>
-    readStorage(STORAGE_KEYS.session, {
-      id: 'rider-demo',
-      name: 'Anurag Verma',
-      email: 'anurag@rideflow.in',
-      phone: '+91 98110 42108',
-      rating: 4.92,
-      memberSince: '2024',
-      isDemo: true,
-    })
-  );
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.session, JSON.stringify(rider));
-  }, [rider]);
-
-  // Persistent user data
-  const [savedPlaces, setSavedPlaces] = useState(() =>
-    readStorage(STORAGE_KEYS.savedPlaces, INITIAL_SAVED_PLACES)
-  );
-  const [tripHistory, setTripHistory] = useState(() =>
-    readStorage(STORAGE_KEYS.history, INITIAL_TRIP_HISTORY)
-  );
-  const [walletBalance, setWalletBalance] = useState(() =>
-    readStorage(STORAGE_KEYS.wallet, 485)
-  );
-  const [payLaterUsed, setPayLaterUsed] = useState(() =>
-    readStorage(STORAGE_KEYS.payLaterUsed, 412)
-  );
-  const [transactions, setTransactions] = useState(() =>
-    readStorage(STORAGE_KEYS.transactions, INITIAL_TRANSACTIONS)
-  );
-  const [paymentMethods, setPaymentMethods] = useState(() => {
-    const stored = readStorage(STORAGE_KEYS.payments, INITIAL_PAYMENT_METHODS);
-    if (!stored.some((p) => p.id === 'paylater')) {
-      return [stored[0], INITIAL_PAYMENT_METHODS[1], ...stored.slice(1)].filter(Boolean);
-    }
-    return stored;
+  const [rider, setRider] = useState(null);
+  const [savedPlaces, setSavedPlaces] = useState([]);
+  const [tripHistory, setTripHistory] = useState([]);
+  const [walletBalance, setWalletBalance] = useState(0);
+  const [payLaterUsed, setPayLaterUsed] = useState(0);
+  const [payLaterLimit, setPayLaterLimit] = useState(2000);
+  const [transactions, setTransactions] = useState([]);
+  const [trustedContacts, setTrustedContacts] = useState([]);
+  const [passActive, setPassActive] = useState(false);
+  const [preferences, setPreferences] = useState({
+    quietRide: false,
+    acOn: true,
+    femalePreferred: false,
+    petFriendly: false,
+    rideInsurance: true,
+    pinAlwaysOn: true,
+    audioSafety: true,
+    nightCheckIn: true,
   });
-  const [trustedContacts, setTrustedContacts] = useState(() =>
-    readStorage(STORAGE_KEYS.contacts, INITIAL_TRUSTED_CONTACTS)
-  );
-  const [passActive, setPassActive] = useState(() =>
-    readStorage(STORAGE_KEYS.pass, false)
-  );
-  const [preferences, setPreferences] = useState(() =>
-    readStorage(STORAGE_KEYS.prefs, {
-      quietRide: false,
-      acOn: true,
-      femalePreferred: false,
-      petFriendly: false,
-      rideInsurance: true,
-      pinAlwaysOn: true,
-      audioSafety: true,
-      nightCheckIn: true,
-    })
-  );
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.savedPlaces, JSON.stringify(savedPlaces));
-  }, [savedPlaces]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(tripHistory));
-  }, [tripHistory]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.wallet, JSON.stringify(walletBalance));
-  }, [walletBalance]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.payLaterUsed, JSON.stringify(payLaterUsed));
-  }, [payLaterUsed]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(transactions));
-  }, [transactions]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.payments, JSON.stringify(paymentMethods));
-  }, [paymentMethods]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.contacts, JSON.stringify(trustedContacts));
-  }, [trustedContacts]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.pass, JSON.stringify(passActive));
-  }, [passActive]);
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(preferences));
-  }, [preferences]);
+  const [nearbyCaptains, setNearbyCaptains] = useState([]);
+  const [liveCaptainLocation, setLiveCaptainLocation] = useState(null);
+  const [activeRide, setActiveRide] = useState(null);
+  const [chatMessages, setChatMessages] = useState([]);
 
   // Booking workbench state
   const [rideCategory, setRideCategory] = useState('daily');
@@ -262,198 +157,208 @@ export function RiderStoreProvider({ children }) {
   const [outstationDest, setOutstationDest] = useState(OUTSTATION_DESTINATIONS[2]);
   const [outstationTripType, setOutstationTripType] = useState('oneway');
   const [outstationDays, setOutstationDays] = useState(2);
-
   const [pickup, setPickup] = useState(PLACES[0]);
   const [destination, setDestination] = useState(null);
   const [stops, setStops] = useState([]);
-  const [activeRide, setActiveRide] = useState(() =>
-    readStorage(STORAGE_KEYS.activeRide, null)
-  );
-  const [bookingStage, setBookingStage] = useState(() => {
-    const saved = readStorage(STORAGE_KEYS.activeRide, null);
-    if (!saved) return 'search';
-    return saved.status === 'pending' ? 'matching' : 'riding';
-  });
+  const [bookingStage, setBookingStage] = useState('search');
   const [selectedVehicleId, setSelectedVehicleId] = useState('go');
   const [promoCode, setPromoCode] = useState('');
   const [rideNote, setRideNote] = useState('');
   const [rideForOther, setRideForOther] = useState({ enabled: false, name: '', phone: '' });
   const [scheduledAt, setScheduledAt] = useState(null);
-  const [selectedPaymentId, setSelectedPaymentId] = useState(
-    () => paymentMethods.find((p) => p.isDefault)?.id || 'upi'
-  );
+  const [selectedPaymentId, setSelectedPaymentId] = useState('upi');
   const [pinMode, setPinMode] = useState(null);
-  const [chatMessages, setChatMessages] = useState([]);
+
+  const [toasts, setToasts] = useState([]);
+  const socketRef = useRef(null);
 
   useEffect(() => {
-    if (activeRide) {
-      localStorage.setItem(STORAGE_KEYS.activeRide, JSON.stringify(activeRide));
-    } else {
-      localStorage.removeItem(STORAGE_KEYS.activeRide);
-    }
-  }, [activeRide]);
+    const root = document.documentElement;
+    if (theme === 'dark') root.classList.add('dark');
+    else root.classList.remove('dark');
+    localStorage.setItem('rideflow_theme', theme);
+  }, [theme]);
 
-  // Toast notifications
-  const [toasts, setToasts] = useState([]);
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  }, []);
+
   const toast = useCallback((message, tone = 'neutral') => {
     const id = `${Date.now()}-${Math.random()}`;
     setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3400);
   }, []);
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Hydrate user fields from backend user document
   const applyServerUser = useCallback((u) => {
     if (!u) return;
     setRider({
       id: u._id,
       name: `${u.fullname?.firstname || ''} ${u.fullname?.lastname || ''}`.trim() || u.email,
       email: u.email,
-      phone: u.phone || '+91 98110 42108',
-      rating: u.rating || 4.92,
-      memberSince: u.createdAt ? new Date(u.createdAt).getFullYear().toString() : '2026',
-      isDemo: false,
+      phone: u.phone || '',
+      rating: u.rating || 0,
+      memberSince: u.createdAt ? new Date(u.createdAt).getFullYear().toString() : '',
     });
     if (typeof u.walletBalance === 'number') setWalletBalance(u.walletBalance);
     if (typeof u.payLaterUsed === 'number') setPayLaterUsed(u.payLaterUsed);
+    if (typeof u.payLaterLimit === 'number') setPayLaterLimit(u.payLaterLimit);
     if (typeof u.passActive === 'boolean') setPassActive(u.passActive);
-    if (Array.isArray(u.savedPlaces) && u.savedPlaces.length) setSavedPlaces(u.savedPlaces);
+    if (Array.isArray(u.savedPlaces)) setSavedPlaces(u.savedPlaces);
     if (Array.isArray(u.trustedContacts)) setTrustedContacts(u.trustedContacts);
     if (Array.isArray(u.transactions)) setTransactions(u.transactions);
     if (u.preferences) setPreferences((prev) => ({ ...prev, ...u.preferences }));
   }, []);
 
-  // Check backend health & bootstrap session cleanly (never blocks UI!)
-  const socketRef = useRef(null);
-
+  // Load health & real active captains publicly (no hardcoded passwords or fake auth!)
   useEffect(() => {
     let cancelled = false;
 
-    async function bootstrapBackend() {
-      const healthy = await checkBackendHealth();
-      if (cancelled || !healthy) {
-        setBackendConnected(false);
-        return;
-      }
-      setBackendConnected(true);
+    async function bootstrap() {
+      const health = await checkBackendHealth();
+      if (cancelled) return;
+      setBackendConnected(health.ok);
+      setDbMode(health.db?.mode || null);
 
-      let token = getStoredRiderToken();
-      let serverUser = null;
-
-      if (token) {
+      if (health.ok) {
         try {
-          const prof = await riderApi.getProfile();
-          serverUser = prof.data.user;
+          const capRes = await riderApi.getNearbyCaptains();
+          if (!cancelled && Array.isArray(capRes.data.captains)) {
+            setNearbyCaptains(capRes.data.captains);
+          }
         } catch {
-          setStoredRiderToken(null);
-          token = null;
+          // ignore
         }
-      }
 
-      if (!token) {
-        // Seamless auto-auth against local backend using demo rider account
-        const demoCreds = { email: 'anurag@rideflow.in', password: 'password123' };
-        try {
-          const loginRes = await riderApi.login(demoCreds);
-          token = loginRes.data.token;
-          serverUser = loginRes.data.user;
-          setStoredRiderToken(token);
-        } catch {
+        const token = getStoredRiderToken();
+        if (token) {
           try {
-            const regRes = await riderApi.register({
-              fullname: { firstname: 'Anurag', lastname: 'Verma' },
-              ...demoCreds,
-              phone: '+91 98110 42108',
-            });
-            token = regRes.data.token;
-            serverUser = regRes.data.user;
-            setStoredRiderToken(token);
+            const prof = await riderApi.getProfile();
+            if (!cancelled) applyServerUser(prof.data.user);
+            const [histRes, actRes] = await Promise.all([
+              riderApi.getHistory(),
+              riderApi.getActiveRide(),
+            ]);
+            if (!cancelled && Array.isArray(histRes.data.rides)) {
+              setTripHistory(histRes.data.rides.map(mapServerRideToUi));
+            }
+            if (!cancelled && actRes.data.ride) {
+              const mapped = mapServerRideToUi(actRes.data.ride);
+              setActiveRide(mapped);
+              setPickup(mapped.pickup);
+              if (mapped.category === 'daily') setDestination(mapped.destination);
+              setRideCategory(mapped.category || 'daily');
+              setSelectedVehicleId(mapped.vehicleId || 'go');
+              setChatMessages(mapped.chatMessages || []);
+              if (mapped.captainLocation) {
+                setLiveCaptainLocation({
+                  location: mapped.captainLocation,
+                  heading: 0,
+                  distanceKm: null,
+                  etaMin: null,
+                  progress: mapped.progress,
+                  updatedAt: Date.now(),
+                });
+              }
+              setBookingStage(mapped.status === 'pending' ? 'matching' : 'riding');
+            }
           } catch {
-            // Stay connected in local auth state if signup fails
+            setStoredRiderToken(null);
+            if (!cancelled) setRider(null);
           }
         }
       }
-
-      if (cancelled || !serverUser) return;
-      applyServerUser(serverUser);
-
-      // Hydrate history & active ride from MongoDB
-      try {
-        const [histRes, actRes] = await Promise.all([
-          riderApi.getHistory(),
-          riderApi.getActiveRide(),
-        ]);
-        if (!cancelled && Array.isArray(histRes.data.rides) && histRes.data.rides.length) {
-          setTripHistory(histRes.data.rides.map(mapServerRideToUi));
-        }
-        if (!cancelled && actRes.data.ride) {
-          const mapped = mapServerRideToUi(actRes.data.ride);
-          setActiveRide(mapped);
-          setPickup(mapped.pickup);
-          if (mapped.category === 'daily') setDestination(mapped.destination);
-          setRideCategory(mapped.category || 'daily');
-          setSelectedVehicleId(mapped.vehicleId || 'go');
-          setChatMessages(mapped.chatMessages || []);
-          setBookingStage(mapped.status === 'pending' ? 'matching' : 'riding');
-        }
-      } catch {
-        // ignore if empty
-      }
-
-      // Connect Socket.IO ONLY when backend is confirmed live
-      if (!cancelled && serverUser?._id) {
-        const s = io(API_BASE_URL, { withCredentials: true, transports: ['websocket', 'polling'] });
-        socketRef.current = s;
-        s.on('connect', () => {
-          s.emit('join', { userId: serverUser._id, userType: 'user' });
-        });
-        s.on('ride-confirmed', (rideDoc) => {
-          const mapped = mapServerRideToUi(rideDoc);
-          setActiveRide(mapped);
-          setBookingStage('riding');
-          toast(`${mapped.captain?.name?.split(' ')[0] || 'Captain'} accepted your ride`, 'transit');
-        });
-        s.on('ride-arrived', () => {
-          setActiveRide((prev) => (prev ? { ...prev, status: 'arrived', progress: 1, etaToPickupMin: 0 } : prev));
-          toast('Captain arrived at pickup point', 'transit');
-        });
-        s.on('ride-started', () => {
-          setActiveRide((prev) => (prev ? { ...prev, status: 'ongoing', progress: 0.1 } : prev));
-          toast('PIN verified · Trip started', 'transit');
-        });
-        s.on('ride-ended', (rideDoc) => {
-          const mapped = mapServerRideToUi(rideDoc);
-          setActiveRide((prev) => (prev ? { ...prev, ...mapped, status: 'completed', progress: 1 } : mapped));
-          toast('You have arrived at your destination', 'transit');
-        });
-        s.on('ride-cancelled', () => {
-          setActiveRide(null);
-          setBookingStage('select');
-          toast('Ride was cancelled', 'danger');
-        });
-        s.on('ride-message', ({ msg }) => {
-          if (msg) setChatMessages((prev) => [...prev, msg]);
-        });
-      }
+      if (!cancelled) setAuthReady(true);
     }
 
-    bootstrapBackend();
-
+    bootstrap();
     return () => {
       cancelled = true;
-      if (socketRef.current) {
-        socketRef.current.disconnect();
-        socketRef.current = null;
-      }
     };
-  }, [applyServerUser, toast]);
+  }, [applyServerUser]);
 
-  // Effective destination based on ride category
+  // Real-time Socket.IO connection whenever a real rider is authenticated
+  useEffect(() => {
+    if (!backendConnected || !rider?.id) return undefined;
+
+    const s = io(API_BASE_URL, { withCredentials: true, transports: ['websocket', 'polling'] });
+    socketRef.current = s;
+
+    s.on('connect', () => {
+      s.emit('join', { userId: rider.id, userType: 'user' });
+    });
+
+    s.on('ride-confirmed', (rideDoc) => {
+      const mapped = mapServerRideToUi(rideDoc);
+      setActiveRide(mapped);
+      setChatMessages(mapped.chatMessages || []);
+      setBookingStage('riding');
+      toast(`${mapped.captain?.name || 'A captain'} accepted your ride`, 'transit');
+    });
+
+    s.on('ride-arrived', () => {
+      setActiveRide((prev) => (prev ? { ...prev, status: 'arrived', progress: 1, etaToPickupMin: 0 } : prev));
+      toast('Captain arrived at pickup point', 'transit');
+    });
+
+    s.on('ride-started', () => {
+      setActiveRide((prev) => (prev ? { ...prev, status: 'ongoing', progress: 0 } : prev));
+      toast('PIN verified · Trip started', 'transit');
+    });
+
+    s.on('ride-ended', (rideDoc) => {
+      const mapped = mapServerRideToUi(rideDoc);
+      setActiveRide((prev) => (prev ? { ...prev, ...mapped, status: 'completed', progress: 1 } : mapped));
+      // Refresh user wallet/PayLater balance from MongoDB
+      riderApi.getProfile().then((res) => applyServerUser(res.data.user)).catch(() => {});
+      toast('You have arrived at your destination', 'transit');
+    });
+
+    s.on('ride-cancelled', () => {
+      setActiveRide(null);
+      setLiveCaptainLocation(null);
+      setBookingStage('search');
+      toast('Ride was cancelled', 'danger');
+    });
+
+    s.on('ride-message', ({ msg }) => {
+      if (msg) setChatMessages((prev) => [...prev, msg]);
+    });
+
+    s.on('captain-location-update', (payload) => {
+      if (!payload?.location) return;
+      setLiveCaptainLocation(payload);
+      setActiveRide((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          etaToPickupMin:
+            prev.status === 'arriving' && payload.etaMin != null
+              ? payload.etaMin
+              : prev.etaToPickupMin,
+          progress: payload.progress != null ? payload.progress : prev.progress,
+        };
+      });
+    });
+
+    // Keep nearby active captains synced from MongoDB
+    const capPoll = setInterval(() => {
+      riderApi
+        .getNearbyCaptains()
+        .then((res) => setNearbyCaptains(res.data.captains || []))
+        .catch(() => {});
+    }, 10000);
+
+    return () => {
+      clearInterval(capPoll);
+      s.disconnect();
+      socketRef.current = null;
+    };
+  }, [backendConnected, rider?.id, applyServerUser, toast]);
+
   const effectiveDestination = useMemo(() => {
     if (rideCategory === 'rental') {
       const pkg = RENTAL_PACKAGES.find((p) => p.id === rentalPackageId) || RENTAL_PACKAGES[1];
@@ -470,7 +375,6 @@ export function RiderStoreProvider({ children }) {
     return destination;
   }, [rideCategory, rentalPackageId, outstationDest, destination, pickup]);
 
-  // Derived route & quotes
   const routeInfo = useMemo(() => {
     if (rideCategory === 'rental') {
       const pkg = RENTAL_PACKAGES.find((p) => p.id === rentalPackageId) || RENTAL_PACKAGES[1];
@@ -501,16 +405,7 @@ export function RiderStoreProvider({ children }) {
     }
     if (!destination) return calculateFleetQuotes(4.2, 0);
     return calculateFleetQuotes(routeInfo.distanceKm, stops.length);
-  }, [
-    rideCategory,
-    rentalPackageId,
-    outstationDest,
-    outstationTripType,
-    outstationDays,
-    destination,
-    routeInfo.distanceKm,
-    stops.length,
-  ]);
+  }, [rideCategory, rentalPackageId, outstationDest, outstationTripType, outstationDays, destination, routeInfo.distanceKm, stops.length]);
 
   const selectedQuote = useMemo(() => {
     const found = fleetQuotes.find((v) => v.id === selectedVehicleId);
@@ -537,132 +432,66 @@ export function RiderStoreProvider({ children }) {
   }, [passActive, rideCategory, selectedQuote?.id, selectedQuote?.fare]);
 
   const insuranceFee = preferences.rideInsurance ? 1 : 0;
-
   const finalFare = useMemo(() => {
     const base = selectedQuote?.fare || 0;
     return Math.max(20, base + insuranceFee - promoResult.discount - passDiscount);
   }, [selectedQuote?.fare, insuranceFee, promoResult.discount, passDiscount]);
 
-  // Confirm & create ride — strictly PENDING until a real captain accepts (or user manually clicks Assign Demo Captain)
   const confirmSelectionAndProceed = useCallback(async () => {
+    if (!backendConnected || !getStoredRiderToken()) {
+      toast('Please sign in with the live server to book a ride', 'danger');
+      return;
+    }
     if (!pickup || !effectiveDestination) {
       toast('Select pickup and destination first', 'danger');
       return;
     }
-    if (selectedPaymentId === 'paylater' && payLaterUsed + finalFare > PAYLATER_LIMIT) {
-      toast(`PayLater limit exceeded (₹${PAYLATER_LIMIT - payLaterUsed} left).`, 'danger');
-      return;
-    }
+    try {
+      const res = await riderApi.createRide({
+        pickup: pickup.name,
+        pickupPlace: pickup,
+        destination: effectiveDestination.name,
+        destinationPlace: effectiveDestination,
+        category: rideCategory,
+        rentalPackageId: rideCategory === 'rental' ? rentalPackageId : null,
+        outstationTripType: rideCategory === 'outstation' ? outstationTripType : null,
+        outstationDays,
+        vehicleType: selectedQuote.id,
+        stops: rideCategory === 'daily' ? stops.filter(Boolean) : [],
+        distanceKm: routeInfo.distanceKm,
+        promoCode,
+        insuranceFee,
+        paymentMethod: selectedPaymentId,
+        note: rideNote,
+        forOther: rideForOther.enabled ? rideForOther : null,
+        scheduledAt: scheduledAt || null,
+      });
+      const mapped = mapServerRideToUi(res.data);
 
-    const payload = {
-      pickup: pickup.name,
-      pickupPlace: pickup,
-      destination: effectiveDestination.name,
-      destinationPlace: effectiveDestination,
-      category: rideCategory,
-      rentalPackageId: rideCategory === 'rental' ? rentalPackageId : null,
-      outstationTripType: rideCategory === 'outstation' ? outstationTripType : null,
-      outstationDays,
-      vehicleType: selectedQuote.id,
-      stops: rideCategory === 'daily' ? stops.filter(Boolean) : [],
-      distanceKm: routeInfo.distanceKm,
-      promoCode,
-      insuranceFee,
-      paymentMethod: selectedPaymentId,
-      note: rideNote,
-      forOther: rideForOther.enabled ? rideForOther : null,
-      scheduledAt: scheduledAt || null,
-    };
-
-    if (backendConnected && getStoredRiderToken()) {
-      try {
-        const res = await riderApi.createRide(payload);
-        const mapped = mapServerRideToUi(res.data);
-
-        if (scheduledAt) {
-          setTripHistory((prev) => [mapped, ...prev]);
-          toast(`Ride scheduled for ${scheduledAt}`, 'transit');
-          setScheduledAt(null);
-          setBookingStage('search');
-          if (rideCategory === 'daily') {
-            setDestination(null);
-            setStops([]);
-          }
-          return;
+      if (scheduledAt) {
+        const hist = await riderApi.getHistory();
+        setTripHistory((hist.data.rides || []).map(mapServerRideToUi));
+        toast(`Ride scheduled for ${scheduledAt}`, 'transit');
+        setScheduledAt(null);
+        setBookingStage('search');
+        if (rideCategory === 'daily') {
+          setDestination(null);
+          setStops([]);
         }
-
-        setActiveRide(mapped);
-        setChatMessages([]);
-        setBookingStage('matching');
-        toast(`Ride #${mapped.id} created — waiting for captain`, 'transit');
-        return;
-      } catch (err) {
-        toast(err.response?.data?.message || 'Could not create ride on server', 'danger');
         return;
       }
+
+      setActiveRide(mapped);
+      setChatMessages([]);
+      setBookingStage('matching');
+      toast(`Ride #${mapped.id} sent to online captains`, 'transit');
+    } catch (err) {
+      toast(err.response?.data?.message || 'Could not book ride', 'danger');
     }
-
-    // Offline fallback — STILL strictly pending / manual (never auto-completes!)
-    const localRide = {
-      id: generateRideId(),
-      status: scheduledAt ? 'scheduled' : 'pending',
-      category: rideCategory,
-      date: scheduledAt || 'Just now',
-      pickup,
-      destination: effectiveDestination,
-      stops: rideCategory === 'daily' ? stops : [],
-      routePath,
-      pickupApproach: buildSmoothRoute(
-        [[pickup.coords[0] + 0.011, pickup.coords[1] - 0.013], pickup.coords],
-        14
-      ),
-      vehicleId: selectedQuote.id,
-      vehicleName: selectedQuote.name,
-      vehicle: null,
-      captain: null,
-      distanceKm: routeInfo.distanceKm,
-      durationMin: selectedQuote.durationMin,
-      etaToPickupMin: Math.max(1, selectedQuote.etaMin),
-      baseFare: selectedQuote.breakdown.baseFare,
-      distanceFare: selectedQuote.breakdown.distanceFare,
-      timeFare: selectedQuote.breakdown.timeFare,
-      stopFee: selectedQuote.breakdown.stopFee,
-      driverAllowance: selectedQuote.breakdown.driverAllowance || 0,
-      insuranceFee,
-      discount: promoResult.discount + passDiscount,
-      tip: 0,
-      fare: finalFare,
-      co2SavedKg: selectedQuote.co2SavedKg,
-      paymentMethod: selectedPaymentId,
-      note: rideNote,
-      forOther: rideForOther.enabled ? rideForOther : null,
-      otp: generateOtp(),
-      progress: 0,
-      rating: null,
-    };
-
-    if (scheduledAt) {
-      setTripHistory((prev) => [localRide, ...prev]);
-      toast(`Ride scheduled for ${scheduledAt}`, 'transit');
-      setScheduledAt(null);
-      setBookingStage('search');
-      if (rideCategory === 'daily') {
-        setDestination(null);
-        setStops([]);
-      }
-      return;
-    }
-
-    setActiveRide(localRide);
-    setChatMessages([]);
-    setBookingStage('matching');
-    toast('Request created — waiting for captain acceptance', 'neutral');
   }, [
+    backendConnected,
     pickup,
     effectiveDestination,
-    selectedPaymentId,
-    payLaterUsed,
-    finalFare,
     rideCategory,
     rentalPackageId,
     outstationTripType,
@@ -672,288 +501,259 @@ export function RiderStoreProvider({ children }) {
     routeInfo.distanceKm,
     promoCode,
     insuranceFee,
+    selectedPaymentId,
     rideNote,
     rideForOther,
     scheduledAt,
-    backendConnected,
-    routePath,
-    promoResult.discount,
-    passDiscount,
     toast,
   ]);
 
-  // Manual Captain Assign (ONLY triggered when user clicks the button in MatchingPanel!)
-  const simulateCaptainAccept = useCallback(() => {
-    if (!activeRide) return;
-    const cap = preferences.femalePreferred ? CAPTAIN_POOL[3] : CAPTAIN_POOL[0];
-    const vehicle = cap.vehicles[activeRide.vehicleId] || cap.vehicles.go;
-    setActiveRide((prev) =>
-      prev
-        ? {
-            ...prev,
-            status: 'arriving',
-            captain: cap,
-            vehicle,
-            progress: 0.15,
-            etaToPickupMin: 3,
-          }
-        : prev
-    );
-    setChatMessages([
-      {
-        id: 'sys-1',
-        sender: 'captain',
-        text: `Hi! I'm ${cap.name.split(' ')[0]}. On my way in a ${vehicle.color} ${vehicle.model} (${vehicle.plate}).`,
-        time: new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }),
-      },
-    ]);
-    setBookingStage('riding');
-    toast(`${cap.name.split(' ')[0]} assigned — waiting at pickup`, 'transit');
-  }, [activeRide, preferences.femalePreferred, toast]);
-
-  // Manual Step Progression (never auto-advances!)
-  const advanceRideStatus = useCallback(
-    (target) => {
-      setActiveRide((prev) => {
-        if (!prev) return prev;
-        if (target === 'arrived') {
-          toast('Captain arrived at pickup point', 'transit');
-          return { ...prev, status: 'arrived', progress: 1, etaToPickupMin: 0 };
-        }
-        if (target === 'ongoing') {
-          toast('PIN verified · Trip started', 'transit');
-          return { ...prev, status: 'ongoing', progress: 0.25, startedAt: Date.now() };
-        }
-        if (target === 'completed') {
-          toast('Trip completed', 'transit');
-          return { ...prev, status: 'completed', progress: 1 };
-        }
-        return prev;
-      });
-    },
-    [toast]
-  );
-
   const completeAndRateRide = useCallback(
     async ({ rating, tip = 0, tags = [] }) => {
-      if (!activeRide) return;
-      const totalCharged = activeRide.fare + tip;
-
-      if (backendConnected && activeRide._id) {
-        try {
-          await riderApi.rateRide({
-            rideId: activeRide._id,
-            rating,
-            tip,
-            tags,
-          });
-        } catch {
-          // Local completion still proceeds if ride was completed via demo captain button
+      if (!activeRide?._id) return;
+      try {
+        await riderApi.rateRide({ rideId: activeRide._id, rating, tip, tags });
+        const [histRes, profRes] = await Promise.all([
+          riderApi.getHistory(),
+          riderApi.getProfile(),
+        ]);
+        setTripHistory((histRes.data.rides || []).map(mapServerRideToUi));
+        applyServerUser(profRes.data.user);
+        setActiveRide(null);
+        setLiveCaptainLocation(null);
+        setChatMessages([]);
+        setBookingStage('search');
+        if (rideCategory === 'daily') {
+          setDestination(null);
+          setStops([]);
         }
+        setPromoCode('');
+        toast('Thanks for riding with RideFlow', 'transit');
+      } catch (err) {
+        toast(err.response?.data?.message || 'Could not submit rating', 'danger');
       }
-
-      const finalRecord = {
-        ...activeRide,
-        status: 'completed',
-        rating,
-        tip,
-        tags,
-        fare: totalCharged,
-      };
-      setTripHistory((prev) => [finalRecord, ...prev.filter((t) => t.id !== finalRecord.id)]);
-
-      if (activeRide.paymentMethod === 'wallet') {
-        setWalletBalance((prev) => Math.max(0, prev - totalCharged));
-        setTransactions((prev) => [
-          {
-            id: `tx-${Date.now()}`,
-            type: 'debit',
-            title: `Ride to ${activeRide.destination?.name}`,
-            date: 'Just now',
-            amount: totalCharged,
-            method: 'RideFlow Wallet',
-          },
-          ...prev,
-        ]);
-      } else if (activeRide.paymentMethod === 'paylater') {
-        setPayLaterUsed((prev) => Math.min(PAYLATER_LIMIT, prev + totalCharged));
-        setTransactions((prev) => [
-          {
-            id: `tx-${Date.now()}`,
-            type: 'debit',
-            title: `Ride to ${activeRide.destination?.name}`,
-            date: 'Just now',
-            amount: totalCharged,
-            method: 'RideFlow PayLater',
-          },
-          ...prev,
-        ]);
-      }
-
-      setActiveRide(null);
-      setChatMessages([]);
-      setBookingStage('search');
-      if (rideCategory === 'daily') {
-        setDestination(null);
-        setStops([]);
-      }
-      setPromoCode('');
-      toast('Thanks for riding with RideFlow', 'transit');
     },
-    [activeRide, backendConnected, rideCategory, toast]
+    [activeRide, rideCategory, applyServerUser, toast]
   );
 
   const cancelActiveOrSearch = useCallback(
     async (reason = 'Cancelled by rider') => {
-      if (activeRide) {
-        if (backendConnected && activeRide._id) {
-          try {
-            await riderApi.cancelRide(activeRide._id, reason);
-          } catch {
-            // fallback to local clear
-          }
+      if (activeRide?._id) {
+        try {
+          await riderApi.cancelRide(activeRide._id, reason);
+          const histRes = await riderApi.getHistory();
+          setTripHistory((histRes.data.rides || []).map(mapServerRideToUi));
+        } catch (err) {
+          toast(err.response?.data?.message || 'Could not cancel ride', 'danger');
+          return;
         }
-        setTripHistory((prev) => [
-          { ...activeRide, status: 'cancelled', cancelReason: reason, fare: 0 },
-          ...prev.filter((t) => t.id !== activeRide.id),
-        ]);
       }
       setActiveRide(null);
+      setLiveCaptainLocation(null);
       setChatMessages([]);
       setBookingStage('search');
       toast('Ride cancelled', 'neutral');
     },
-    [activeRide, backendConnected, toast]
+    [activeRide, toast]
   );
 
   const sendChatMessage = useCallback(
     async (text) => {
       const clean = text.trim();
-      if (!clean) return;
-      const time = new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
-      const msg = { id: `msg-${Date.now()}`, sender: 'rider', text: clean, time };
-      setChatMessages((prev) => [...prev, msg]);
-
-      if (backendConnected && activeRide?._id) {
-        try {
-          await riderApi.sendMessage(activeRide._id, clean);
-        } catch {
-          // ignore network hiccup
-        }
-        return;
+      if (!clean || !activeRide?._id) return;
+      try {
+        const res = await riderApi.sendMessage(activeRide._id, clean);
+        setChatMessages((prev) => [...prev, res.data.msg]);
+      } catch (err) {
+        toast(err.response?.data?.message || 'Message failed to send', 'danger');
       }
-
-      setTimeout(() => {
-        const replyText = clean.toLowerCase().includes('gate')
-          ? 'Got it, coming straight to the gate!'
-          : clean.toLowerCase().includes('wait')
-          ? 'No problem, I will wait right here.'
-          : clean.toLowerCase().includes('call')
-          ? 'Sure, calling you in 10 seconds.'
-          : 'Noted! See you shortly.';
-        setChatMessages((prev) => [
-          ...prev,
-          {
-            id: `msg-rep-${Date.now()}`,
-            sender: 'captain',
-            text: replyText,
-            time: new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }),
-          },
-        ]);
-      }, 900);
     },
-    [backendConnected, activeRide?._id]
+    [activeRide?._id, toast]
+  );
+
+  const triggerSosAlert = useCallback(
+    async (note) => {
+      if (!activeRide?._id) return false;
+      try {
+        await riderApi.triggerSos(activeRide._id, note);
+        toast('Emergency SOS recorded in database', 'danger');
+        return true;
+      } catch (err) {
+        toast(err.response?.data?.message || 'Failed to record SOS', 'danger');
+        return false;
+      }
+    },
+    [activeRide?._id, toast]
+  );
+
+  const submitSupportTicket = useCallback(
+    async (rideId, message) => {
+      try {
+        const res = await riderApi.createSupportTicket(rideId, message);
+        toast(`Support ticket ${res.data.ticket.id} created`, 'transit');
+        return res.data.ticket;
+      } catch (err) {
+        toast(err.response?.data?.message || 'Could not create ticket', 'danger');
+        return null;
+      }
+    },
+    [toast]
   );
 
   const topUpWallet = useCallback(
     async (amount) => {
-      const num = Number(amount);
-      if (!num || num <= 0) return;
-      if (backendConnected && getStoredRiderToken()) {
-        try {
-          const res = await riderApi.topUpWallet(num);
-          applyServerUser(res.data.user);
-          toast(`₹${num} added to RideFlow Wallet`, 'transit');
-          return;
-        } catch (err) {
-          toast(err.response?.data?.message || 'Top-up failed', 'danger');
-          return;
-        }
+      try {
+        const res = await riderApi.topUpWallet(Number(amount));
+        applyServerUser(res.data.user);
+        toast(`₹${amount} added to RideFlow Wallet`, 'transit');
+      } catch (err) {
+        toast(err.response?.data?.message || 'Top-up failed', 'danger');
       }
-      setWalletBalance((prev) => prev + num);
-      setTransactions((prev) => [
-        {
-          id: `tx-${Date.now()}`,
-          type: 'credit',
-          title: 'Wallet top-up via UPI',
-          date: 'Just now',
-          amount: num,
-          method: 'anurag@okaxis',
-        },
-        ...prev,
-      ]);
-      toast(`₹${num} added to RideFlow Wallet`, 'transit');
     },
-    [backendConnected, applyServerUser, toast]
+    [applyServerUser, toast]
   );
 
   const settlePayLaterBill = useCallback(async () => {
-    if (payLaterUsed <= 0) return;
-    if (backendConnected && getStoredRiderToken()) {
-      try {
-        const res = await riderApi.settlePayLater();
-        applyServerUser(res.data.user);
-        toast('PayLater bill cleared', 'transit');
-        return;
-      } catch (err) {
-        toast(err.response?.data?.message || 'Settlement failed', 'danger');
-        return;
-      }
+    try {
+      const res = await riderApi.settlePayLater();
+      applyServerUser(res.data.user);
+      toast('PayLater bill cleared', 'transit');
+    } catch (err) {
+      toast(err.response?.data?.message || 'Settlement failed', 'danger');
     }
-    const amt = payLaterUsed;
-    setPayLaterUsed(0);
-    setTransactions((prev) => [
-      {
-        id: `tx-${Date.now()}`,
-        type: 'credit',
-        title: 'PayLater bill settled via UPI',
-        date: 'Just now',
-        amount: amt,
-        method: 'anurag@okaxis',
-      },
-      ...prev,
-    ]);
-    toast(`PayLater bill of ₹${amt} cleared`, 'transit');
-  }, [payLaterUsed, backendConnected, applyServerUser, toast]);
+  }, [applyServerUser, toast]);
 
   const togglePass = useCallback(
     async (next) => {
-      const val = typeof next === 'boolean' ? next : !passActive;
-      setPassActive(val);
-      if (backendConnected && getStoredRiderToken()) {
-        try {
-          const res = await riderApi.togglePass(val);
-          applyServerUser(res.data.user);
-        } catch {
-          // keep local
-        }
+      try {
+        const res = await riderApi.togglePass(typeof next === 'boolean' ? next : !passActive);
+        applyServerUser(res.data.user);
+        toast(res.data.user.passActive ? 'RideFlow Pass activated' : 'RideFlow Pass paused', 'transit');
+      } catch (err) {
+        toast(err.response?.data?.message || 'Could not update pass', 'danger');
       }
     },
-    [passActive, backendConnected, applyServerUser]
+    [passActive, applyServerUser, toast]
   );
 
   const updatePreferences = useCallback(
     async (updater) => {
-      setPreferences((prev) => {
-        const next = typeof updater === 'function' ? updater(prev) : updater;
-        if (backendConnected && getStoredRiderToken()) {
-          riderApi.updatePreferences(next).catch(() => {});
+      const next = typeof updater === 'function' ? updater(preferences) : updater;
+      setPreferences(next);
+      if (getStoredRiderToken()) {
+        try {
+          const res = await riderApi.updatePreferences(next);
+          applyServerUser(res.data.user);
+        } catch (err) {
+          toast(err.response?.data?.message || 'Could not save preferences', 'danger');
         }
-        return next;
-      });
+      }
     },
-    [backendConnected]
+    [preferences, applyServerUser, toast]
   );
+
+  const savePlace = useCallback(
+    async (place) => {
+      const exists = savedPlaces.find((p) => p.id === place.id);
+      const next = exists ? savedPlaces.map((p) => (p.id === place.id ? place : p)) : [...savedPlaces, place];
+      try {
+        const res = await riderApi.updateSavedPlaces(next);
+        applyServerUser(res.data.user);
+        toast(`${place.label} saved`, 'transit');
+      } catch (err) {
+        toast(err.response?.data?.message || 'Could not save place', 'danger');
+      }
+    },
+    [savedPlaces, applyServerUser, toast]
+  );
+
+  const deleteSavedPlace = useCallback(
+    async (id) => {
+      const next = savedPlaces.filter((p) => p.id !== id);
+      try {
+        const res = await riderApi.updateSavedPlaces(next);
+        applyServerUser(res.data.user);
+        toast('Saved place removed', 'neutral');
+      } catch (err) {
+        toast(err.response?.data?.message || 'Could not remove place', 'danger');
+      }
+    },
+    [savedPlaces, applyServerUser, toast]
+  );
+
+  const addTrustedContact = useCallback(
+    async (contact) => {
+      const next = [...trustedContacts, { ...contact, id: `tc-${Date.now()}` }];
+      try {
+        const res = await riderApi.updateTrustedContacts(next);
+        applyServerUser(res.data.user);
+        toast('Trusted contact added', 'transit');
+      } catch (err) {
+        toast(err.response?.data?.message || 'Could not add contact', 'danger');
+      }
+    },
+    [trustedContacts, applyServerUser, toast]
+  );
+
+  const removeTrustedContact = useCallback(
+    async (id) => {
+      const next = trustedContacts.filter((c) => c.id !== id);
+      try {
+        const res = await riderApi.updateTrustedContacts(next);
+        applyServerUser(res.data.user);
+      } catch (err) {
+        toast(err.response?.data?.message || 'Could not remove contact', 'danger');
+      }
+    },
+    [trustedContacts, applyServerUser, toast]
+  );
+
+  const hydrateAfterAuth = useCallback(
+    async (userDoc) => {
+      applyServerUser(userDoc);
+      try {
+        const [histRes, actRes, capRes] = await Promise.all([
+          riderApi.getHistory(),
+          riderApi.getActiveRide(),
+          riderApi.getNearbyCaptains(),
+        ]);
+        setTripHistory((histRes.data.rides || []).map(mapServerRideToUi));
+        setNearbyCaptains(capRes.data.captains || []);
+        if (actRes.data.ride) {
+          const mapped = mapServerRideToUi(actRes.data.ride);
+          setActiveRide(mapped);
+          setPickup(mapped.pickup);
+          if (mapped.category === 'daily') setDestination(mapped.destination);
+          setRideCategory(mapped.category || 'daily');
+          setSelectedVehicleId(mapped.vehicleId || 'go');
+          setChatMessages(mapped.chatMessages || []);
+          setBookingStage(mapped.status === 'pending' ? 'matching' : 'riding');
+        }
+      } catch {
+        // ignore
+      }
+    },
+    [applyServerUser]
+  );
+
+  const logoutRider = useCallback(async () => {
+    try {
+      await riderApi.logout();
+    } catch {
+      // ignore
+    }
+    setStoredRiderToken(null);
+    setRider(null);
+    setActiveRide(null);
+    setTripHistory([]);
+    setSavedPlaces([]);
+    setTrustedContacts([]);
+    setTransactions([]);
+    setWalletBalance(0);
+    setPayLaterUsed(0);
+    setLiveCaptainLocation(null);
+    setBookingStage('search');
+  }, []);
 
   const swapEndpoints = useCallback(() => {
     if (!destination) return;
@@ -973,82 +773,28 @@ export function RiderStoreProvider({ children }) {
     setBookingStage('select');
   }, []);
 
-  const savePlace = useCallback(
-    (place) => {
-      setSavedPlaces((prev) => {
-        const exists = prev.find((p) => p.id === place.id);
-        const next = exists ? prev.map((p) => (p.id === place.id ? place : p)) : [...prev, place];
-        if (backendConnected && getStoredRiderToken()) {
-          riderApi.updateSavedPlaces(next).catch(() => {});
-        }
-        return next;
-      });
-      toast(`${place.label} saved`, 'transit');
-    },
-    [backendConnected, toast]
-  );
-
-  const deleteSavedPlace = useCallback(
-    (id) => {
-      setSavedPlaces((prev) => {
-        const next = prev.filter((p) => p.id !== id);
-        if (backendConnected && getStoredRiderToken()) {
-          riderApi.updateSavedPlaces(next).catch(() => {});
-        }
-        return next;
-      });
-      toast('Saved place removed', 'neutral');
-    },
-    [backendConnected, toast]
-  );
-
-  const addTrustedContact = useCallback(
-    (contact) => {
-      setTrustedContacts((prev) => {
-        const next = [...prev, { ...contact, id: `tc-${Date.now()}` }];
-        if (backendConnected && getStoredRiderToken()) {
-          riderApi.updateTrustedContacts(next).catch(() => {});
-        }
-        return next;
-      });
-      toast('Trusted contact added', 'transit');
-    },
-    [backendConnected, toast]
-  );
-
-  const removeTrustedContact = useCallback(
-    (id) => {
-      setTrustedContacts((prev) => {
-        const next = prev.filter((c) => c.id !== id);
-        if (backendConnected && getStoredRiderToken()) {
-          riderApi.updateTrustedContacts(next).catch(() => {});
-        }
-        return next;
-      });
-    },
-    [backendConnected]
-  );
-
   const value = {
     theme,
     toggleTheme,
     backendConnected,
+    dbMode,
+    authReady,
     applyServerUser,
+    hydrateAfterAuth,
+    logoutRider,
     rider,
     setRider,
     savedPlaces,
     savePlace,
     deleteSavedPlace,
     tripHistory,
-    setTripHistory,
     walletBalance,
     payLaterUsed,
-    payLaterLimit: PAYLATER_LIMIT,
+    payLaterLimit,
     settlePayLaterBill,
     transactions,
     topUpWallet,
-    paymentMethods,
-    setPaymentMethods,
+    paymentMethods: PAYMENT_METHODS,
     trustedContacts,
     addTrustedContact,
     removeTrustedContact,
@@ -1097,13 +843,14 @@ export function RiderStoreProvider({ children }) {
     routePath,
     fleetQuotes,
     selectedQuote,
+    nearbyCaptains,
+    liveCaptainLocation,
     activeRide,
-    setActiveRide,
     chatMessages,
     sendChatMessage,
+    triggerSosAlert,
+    submitSupportTicket,
     confirmSelectionAndProceed,
-    simulateCaptainAccept,
-    advanceRideStatus,
     completeAndRateRide,
     cancelActiveOrSearch,
     swapEndpoints,
@@ -1113,11 +860,7 @@ export function RiderStoreProvider({ children }) {
     dismissToast,
   };
 
-  return (
-    <RiderStoreContext.Provider value={value}>
-      {children}
-    </RiderStoreContext.Provider>
-  );
+  return <RiderStoreContext.Provider value={value}>{children}</RiderStoreContext.Provider>;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

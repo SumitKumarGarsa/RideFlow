@@ -30,6 +30,15 @@ router.post(
 );
 
 router.get('/profile', authMiddleware.authCaptain, captainController.getCaptainProfile);
+router.patch('/profile', authMiddleware.authCaptain, captainController.updateCaptainProfile);
+router.patch('/status', authMiddleware.authCaptain, captainController.updateCaptainStatus);
+router.get('/pending-rides', authMiddleware.authCaptain, captainController.getPendingRides);
+router.get('/active-ride', authMiddleware.authCaptain, captainController.getActiveRideForCaptain);
+router.get('/history', authMiddleware.authCaptain, captainController.getCaptainHistory);
+router.get('/earnings', authMiddleware.authCaptain, captainController.getCaptainEarnings);
+router.post('/payout', authMiddleware.authCaptain, captainController.requestPayout);
+router.patch('/documents', authMiddleware.authCaptain, captainController.updateDocuments);
+router.post('/message/:rideId', authMiddleware.authCaptain, captainController.sendCaptainMessage);
 router.get('/logout', authMiddleware.authCaptain, captainController.logoutCaptain);
 
 module.exports = router;

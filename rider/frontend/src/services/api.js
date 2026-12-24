@@ -1,11 +1,12 @@
 import axios from 'axios';
 
 export const API_BASE_URL = import.meta.env.VITE_BASE_URL || 'http://localhost:4000';
+export const DRIVER_APP_URL = import.meta.env.VITE_DRIVER_APP_URL || 'http://127.0.0.1:5174';
 export const RIDER_TOKEN_KEY = 'rideflow_rider_token';
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 6000,
+  timeout: 7000,
   withCredentials: true,
 });
 
@@ -28,10 +29,14 @@ export function setStoredRiderToken(token) {
 
 export async function checkBackendHealth() {
   try {
-    const res = await axios.get(`${API_BASE_URL}/health`, { timeout: 2200 });
-    return res.data?.status === 'ok';
+    const res = await axios.get(`${API_BASE_URL}/health`, { timeout: 2500 });
+    return {
+      ok: res.data?.status === 'ok',
+      db: res.data?.database || null,
+      mapsApiConfigured: Boolean(res.data?.mapsApiConfigured),
+    };
   } catch {
-    return false;
+    return { ok: false, db: null, mapsApiConfigured: false };
   }
 }
 
@@ -51,7 +56,10 @@ export const riderApi = {
   createRide: (payload) => apiClient.post('/rides/create', payload),
   getActiveRide: () => apiClient.get('/rides/active'),
   getHistory: () => apiClient.get('/rides/history'),
+  getNearbyCaptains: () => axios.get(`${API_BASE_URL}/rides/captains-nearby`),
   cancelRide: (rideId, reason) => apiClient.post('/rides/cancel', { rideId, reason }),
   rateRide: (payload) => apiClient.post('/rides/rate', payload),
   sendMessage: (rideId, text) => apiClient.post(`/rides/${rideId}/message`, { text }),
+  triggerSos: (rideId, note) => apiClient.post(`/rides/${rideId}/sos`, { note }),
+  createSupportTicket: (rideId, message) => apiClient.post(`/rides/${rideId}/support`, { message }),
 };

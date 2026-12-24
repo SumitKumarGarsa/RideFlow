@@ -14,6 +14,8 @@ import { useRiderStore } from '../../context/RiderStoreContext';
 
 export default function SafetyPage() {
   const {
+    activeRide,
+    triggerSosAlert,
     trustedContacts,
     addTrustedContact,
     removeTrustedContact,
@@ -53,13 +55,22 @@ export default function SafetyPage() {
               Every ride is PIN-verified, GPS-monitored, and backed by instant emergency tools.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => toast('Test SOS verified — contacts would receive live GPS link', 'danger')}
-            className="px-4 py-2.5 rounded-xl bg-danger text-white font-bold text-[13px] inline-flex items-center justify-center gap-2 hover:opacity-95 shrink-0"
-          >
-            <ShieldAlert className="w-4 h-4" /> Test SOS Alert
-          </button>
+          {activeRide ? (
+            <button
+              type="button"
+              onClick={() => triggerSosAlert('Safety Center SOS test')}
+              className="px-4 py-2.5 rounded-xl bg-danger text-white font-bold text-[13px] inline-flex items-center justify-center gap-2 hover:opacity-95 shrink-0"
+            >
+              <ShieldAlert className="w-4 h-4" /> Trigger SOS
+            </button>
+          ) : (
+            <a
+              href="tel:112"
+              className="px-4 py-2.5 rounded-xl bg-danger text-white font-bold text-[13px] inline-flex items-center justify-center gap-2 hover:opacity-95 shrink-0"
+            >
+              <PhoneCall className="w-4 h-4" /> Call 112
+            </a>
+          )}
         </div>
 
         {/* Protection Toggles */}
@@ -215,17 +226,16 @@ export default function SafetyPage() {
                 { label: 'Women Helpline', num: '1091' },
                 { label: 'Ambulance', num: '108' },
               ].map((item) => (
-                <button
+                <a
                   key={item.num}
-                  type="button"
-                  onClick={() => toast(`Calling ${item.num} (demo)`, 'danger')}
+                  href={`tel:${item.num}`}
                   className="w-full p-3 rounded-xl bg-[var(--bg)] border rf-divider hover:border-danger flex items-center justify-between text-left transition-colors"
                 >
                   <span className="text-[13px] font-bold text-[var(--ink)]">{item.label}</span>
                   <span className="inline-flex items-center gap-1.5 font-mono text-[14px] font-bold text-danger">
                     <PhoneCall className="w-3.5 h-3.5" /> {item.num}
                   </span>
-                </button>
+                </a>
               ))}
             </div>
           </div>

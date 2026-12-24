@@ -4,13 +4,13 @@ import { X, ShieldAlert, PhoneCall, Mic, Share2, CheckCircle2 } from 'lucide-rea
 import { useRiderStore } from '../../context/RiderStoreContext';
 
 export default function SafetyModal({ onClose, onShareTrip }) {
-  const { trustedContacts, toast, preferences } = useRiderStore();
+  const { trustedContacts, triggerSosAlert, toast, preferences } = useRiderStore();
   const [recording, setRecording] = useState(false);
   const [sosSent, setSosSent] = useState(false);
 
-  const triggerSos = () => {
-    setSosSent(true);
-    toast('Demo SOS alert logged & trusted contacts notified', 'danger');
+  const handleSos = async () => {
+    const ok = await triggerSosAlert('Emergency SOS triggered from active ride panel');
+    if (ok) setSosSent(true);
   };
 
   return (
@@ -43,13 +43,11 @@ export default function SafetyModal({ onClose, onShareTrip }) {
           </button>
         </div>
 
-        {/* Route Health Indicator */}
         <div className="p-3 rounded-xl bg-transit-light border border-transit-border flex items-center gap-2.5 text-[12.5px] font-semibold text-transit">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>Route looks normal · GPS tracking active</span>
+          <span>GPS tracking active · Ride stored in DB</span>
         </div>
 
-        {/* Actions */}
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
@@ -68,8 +66,9 @@ export default function SafetyModal({ onClose, onShareTrip }) {
           <button
             type="button"
             onClick={() => {
-              setRecording((r) => !r);
-              toast(!recording ? 'Audio safety recording active (demo)' : 'Audio recording stopped', 'neutral');
+              const next = !recording;
+              setRecording(next);
+              toast(next ? 'Audio safety flag enabled' : 'Audio safety stopped', 'neutral');
             }}
             className={`p-3 rounded-xl border flex flex-col items-start gap-2 text-left transition-colors ${
               recording
@@ -83,48 +82,42 @@ export default function SafetyModal({ onClose, onShareTrip }) {
                 {recording ? 'Recording…' : 'Record audio'}
               </div>
               <div className="text-[10.5px] opacity-75">
-                {preferences.audioSafety ? 'Encrypted local clip' : 'Enabled on tap'}
+                {preferences.audioSafety ? 'Safety log active' : 'Tap to enable'}
               </div>
             </div>
           </button>
         </div>
 
-        {/* Emergency Numbers */}
         <div className="space-y-2">
           <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
             Emergency assistance
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => toast('Dialing 112 National Emergency (demo)', 'danger')}
+            <a
+              href="tel:112"
               className="py-2.5 px-3 rounded-xl bg-[var(--bg-stone)] border rf-divider hover:border-danger flex items-center justify-center gap-2 text-[12.5px] font-bold text-[var(--ink)]"
             >
               <PhoneCall className="w-3.5 h-3.5 text-danger" /> Call 112
-            </button>
-            <button
-              type="button"
-              onClick={() => toast('Dialing Women Helpline 1091 (demo)', 'danger')}
+            </a>
+            <a
+              href="tel:1091"
               className="py-2.5 px-3 rounded-xl bg-[var(--bg-stone)] border rf-divider hover:border-danger flex items-center justify-center gap-2 text-[12.5px] font-bold text-[var(--ink)]"
             >
               <PhoneCall className="w-3.5 h-3.5 text-danger" /> 1091 Helpline
-            </button>
+            </a>
           </div>
         </div>
 
-        {/* Primary SOS Trigger */}
         <button
           type="button"
-          onClick={triggerSos}
+          onClick={handleSos}
           className={`w-full py-3.5 rounded-xl font-bold text-[14px] flex items-center justify-center gap-2 transition-all active:scale-[0.985] ${
-            sosSent
-              ? 'bg-transit text-white'
-              : 'bg-danger text-white hover:opacity-95'
+            sosSent ? 'bg-transit text-white' : 'bg-danger text-white hover:opacity-95'
           }`}
         >
           {sosSent ? (
             <>
-              <CheckCircle2 className="w-4 h-4" /> SOS Alert Dispatched (Demo)
+              <CheckCircle2 className="w-4 h-4" /> SOS Alert Recorded
             </>
           ) : (
             <>

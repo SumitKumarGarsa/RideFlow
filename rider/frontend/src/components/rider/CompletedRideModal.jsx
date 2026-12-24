@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Star, CheckCircle2, ShieldCheck, Copy } from 'lucide-react';
 import { useRiderStore } from '../../context/RiderStoreContext';
-import { COMPLIMENT_TAGS } from '../../data/mockData';
+import { COMPLIMENT_TAGS } from '../../data/catalog';
 import { formatINR } from '../../utils/fareEngine';
 
 export default function CompletedRideModal() {

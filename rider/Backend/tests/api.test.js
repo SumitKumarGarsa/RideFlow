@@ -27,7 +27,7 @@ async function req(method, path, { token, body } = {}) {
 }
 
 test.before(async () => {
-    await connectToDb('');
+    await connectToDb('memory', { skipSeed: true });
     server = http.createServer(app);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address();
@@ -224,4 +224,75 @@ test('auth, security, wallet, paylater, and full non-auto-completing ride lifecy
     assert.equal(logout.status, 200);
     const revoked = await req('GET', '/users/profile', { token: riderToken });
     assert.equal(revoked.status, 401);
+});
+
+test('real-time Socket.IO broadcasts captain GPS updates with heading & distance to rider', async () => {
+    const { initializeSocket, broadcastCaptainLocation } = require('../socket');
+    const ioClient = require('../../frontend/node_modules/socket.io-client');
+    initializeSocket(server);
+
+    const regRider = await req('POST', '/users/register', {
+        body: {
+            fullname: { firstname: 'Live', lastname: 'Rider' },
+            email: 'live.rider@rideflow.in',
+            password: 'password123',
+        },
+    });
+    const regCap = await req('POST', '/captains/register', {
+        body: {
+            fullname: { firstname: 'Live', lastname: 'Captain' },
+            email: 'live.cap@rideflow.in',
+            password: 'password123',
+            vehicle: { model: 'Dzire', color: 'White', plate: 'DL09LV9999', capacity: 4, vehicleType: 'go' },
+        },
+    });
+    const riderId = regRider.data.user._id;
+    const capId = regCap.data.captain._id;
+
+    const rideRes = await req('POST', '/rides/create', {
+        token: regRider.data.token,
+        body: {
+            pickup: 'Connaught Place',
+            pickupPlace: { name: 'Connaught Place', coords: [28.6315, 77.2167] },
+            destination: 'India Gate',
+            destinationPlace: { name: 'India Gate', coords: [28.6129, 77.2295] },
+            category: 'daily',
+            vehicleType: 'go',
+            distanceKm: 3.1,
+            paymentMethod: 'upi',
+        },
+    });
+    const rideId = rideRes.data._id;
+    await req('POST', '/rides/confirm', { token: regCap.data.token, body: { rideId } });
+
+    const riderSocket = ioClient(baseUrl, { transports: ['websocket'] });
+    await new Promise((resolve) => riderSocket.on('connect', resolve));
+    riderSocket.emit('join', { userId: riderId, userType: 'user' });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    const receivedPromise = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for captain-location-update')), 3000);
+        riderSocket.once('captain-location-update', (payload) => {
+            clearTimeout(timeout);
+            resolve(payload);
+        });
+    });
+
+    await broadcastCaptainLocation({
+        captainId: capId,
+        ltd: 28.635,
+        lng: 77.219,
+        progress: 0.4,
+    });
+
+    const gps = await receivedPromise;
+    assert.equal(gps.rideId, rideId);
+    assert.equal(gps.captainId, capId);
+    assert.equal(gps.location.ltd, 28.635);
+    assert.equal(gps.location.lng, 77.219);
+    assert.equal(gps.progress, 0.4);
+    assert.ok(gps.distanceKm > 0);
+    assert.ok(typeof gps.heading === 'number');
+
+    riderSocket.disconnect();
 });

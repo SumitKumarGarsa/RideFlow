@@ -22,7 +22,7 @@ import {
   Compass,
   Minus,
 } from 'lucide-react';
-import { PLACES, RENTAL_PACKAGES, OUTSTATION_DESTINATIONS } from '../../data/mockData';
+import { PLACES, RENTAL_PACKAGES, OUTSTATION_DESTINATIONS } from '../../data/catalog';
 import { useRiderStore } from '../../context/RiderStoreContext';
 import VehicleIcon from './VehicleIcon';
 import { formatINR } from '../../utils/fareEngine';
@@ -62,6 +62,7 @@ export default function SearchPanel() {
     savedPlaces,
     tripHistory,
     fleetQuotes,
+    nearbyCaptains,
     selectedVehicleId,
     setSelectedVehicleId,
     scheduledAt,
@@ -750,7 +751,7 @@ export default function SearchPanel() {
                     {v.name}
                   </div>
                   <div className="text-[10.5px] text-[var(--ink-muted)] truncate mt-0.5">
-                    {v.availableCount} nearby
+                    {nearbyCaptains.filter((c) => c.vehicle?.vehicleType === v.id).length} online
                   </div>
                 </button>
               );

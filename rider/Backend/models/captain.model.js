@@ -47,6 +47,46 @@ const captainSchema = new mongoose.Schema(
             type: Number,
             default: 0,
         },
+        withdrawnTotal: {
+            type: Number,
+            default: 0,
+            min: 0,
+        },
+        payouts: {
+            type: [
+                new mongoose.Schema(
+                    {
+                        id: { type: String, required: true },
+                        amount: { type: Number, required: true },
+                        status: { type: String, enum: ['processed', 'pending'], default: 'processed' },
+                        createdAt: { type: Date, default: Date.now },
+                    },
+                    { _id: false }
+                ),
+            ],
+            default: [],
+        },
+        documents: {
+            type: [
+                new mongoose.Schema(
+                    {
+                        key: { type: String, required: true },
+                        name: { type: String, required: true },
+                        number: { type: String, default: '' },
+                        status: { type: String, enum: ['pending', 'verified'], default: 'pending' },
+                        updatedAt: { type: Date, default: Date.now },
+                    },
+                    { _id: false }
+                ),
+            ],
+            default: () => [
+                { key: 'dl', name: 'Driving License (Commercial)', number: '', status: 'pending' },
+                { key: 'rc', name: 'Vehicle Registration (RC)', number: '', status: 'pending' },
+                { key: 'insurance', name: 'Comprehensive Insurance', number: '', status: 'pending' },
+                { key: 'puc', name: 'Pollution Under Control (PUC)', number: '', status: 'pending' },
+                { key: 'bg', name: 'Background Verification', number: '', status: 'pending' },
+            ],
+        },
         vehicle: {
             model: {
                 type: String,

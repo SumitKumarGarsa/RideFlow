@@ -97,6 +97,32 @@ const rideSchema = new mongoose.Schema(
         rating: { type: Number, min: 1, max: 5, default: null },
         tags: { type: [String], default: [] },
         chatMessages: { type: [chatMessageSchema], default: [] },
+        sosAlerts: {
+            type: [
+                new mongoose.Schema(
+                    {
+                        triggeredAt: { type: Date, default: Date.now },
+                        note: { type: String, default: 'Emergency SOS triggered by rider' },
+                    },
+                    { _id: false }
+                ),
+            ],
+            default: [],
+        },
+        supportTickets: {
+            type: [
+                new mongoose.Schema(
+                    {
+                        id: { type: String, required: true },
+                        message: { type: String, required: true },
+                        status: { type: String, default: 'open' },
+                        createdAt: { type: Date, default: Date.now },
+                    },
+                    { _id: false }
+                ),
+            ],
+            default: [],
+        },
         paymentID: String,
         orderId: String,
         signature: String,

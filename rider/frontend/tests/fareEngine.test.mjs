@@ -18,7 +18,7 @@ import {
   PLACES,
   RENTAL_PACKAGES,
   OUTSTATION_DESTINATIONS,
-} from '../src/data/mockData.js';
+} from '../src/data/catalog.js';
 
 test('haversineKm returns 0 for missing points and realistic urban km for CP -> IGI T3', () => {
   assert.equal(haversineKm(null, PLACES[0].coords), 0);

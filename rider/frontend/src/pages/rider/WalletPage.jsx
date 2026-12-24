@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import RiderLayout from '../../components/rider/RiderLayout';
 import { useRiderStore } from '../../context/RiderStoreContext';
-import { PROMO_CODES } from '../../data/mockData';
+import { PROMO_CODES } from '../../data/catalog';
 import { formatINR } from '../../utils/fareEngine';
 
 const PM_ICONS = {
@@ -27,6 +27,7 @@ const PM_ICONS = {
 
 export default function WalletPage() {
   const {
+    rider,
     walletBalance,
     payLaterUsed,
     payLaterLimit,
@@ -42,13 +43,15 @@ export default function WalletPage() {
     toast,
   } = useRiderStore();
 
+  const referralCode = rider?.id ? `RIDE-${String(rider.id).slice(-6).toUpperCase()}` : 'RIDEFLOW';
+
   const [customAmt, setCustomAmt] = useState('');
   const [copiedRef, setCopiedRef] = useState(false);
 
   const handleCopyRef = () => {
-    navigator.clipboard?.writeText('RIDE-ANURAG50').catch(() => {});
+    navigator.clipboard?.writeText(referralCode).catch(() => {});
     setCopiedRef(true);
-    toast('Referral code RIDE-ANURAG50 copied', 'transit');
+    toast(`Referral code ${referralCode} copied`, 'transit');
     setTimeout(() => setCopiedRef(false), 1800);
   };
 
@@ -288,21 +291,12 @@ export default function WalletPage() {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  const next = !passActive;
-                  setPassActive(next);
-                  toast(
-                    next
-                      ? 'RideFlow Pass activated (demo) — 10% off applied!'
-                      : 'RideFlow Pass paused',
-                    next ? 'transit' : 'neutral'
-                  );
-                }}
+                onClick={() => setPassActive(!passActive)}
                 className={`w-full py-3 rounded-xl text-[13.5px] font-bold ${
                   passActive ? 'rf-btn-secondary' : 'rf-btn-primary'
                 }`}
               >
-                {passActive ? 'Pause Pass' : 'Activate Free Trial (Demo)'}
+                {passActive ? 'Pause Pass' : 'Activate RideFlow Pass'}
               </button>
             </div>
 
@@ -348,7 +342,7 @@ export default function WalletPage() {
               </p>
               <div className="flex items-center gap-2 p-2 rounded-xl bg-[var(--bg-stone)] border rf-divider">
                 <span className="flex-1 font-mono text-[13px] font-bold pl-2 text-[var(--ink)]">
-                  RIDE-ANURAG50
+                  {referralCode}
                 </span>
                 <button
                   type="button"

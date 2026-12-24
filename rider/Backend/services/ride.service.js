@@ -358,6 +358,9 @@ async function endRide({ rideId, captain }) {
         .populate('user')
         .populate('captain');
 
+    const captainModel = require('../models/captain.model');
+    await captainModel.findByIdAndUpdate(captain._id, { $inc: { trips: 1 } });
+
     await chargeUserForRide(ride);
     return ride;
 }

@@ -6,8 +6,10 @@ import { useRiderStore } from '../../context/RiderStoreContext';
 import { useNavigate } from 'react-router-dom';
 
 export default function ReceiptDrawer({ trip, onClose }) {
-  const { rebookTrip, toast } = useRiderStore();
+  const { rebookTrip, submitSupportTicket, toast } = useRiderStore();
   const navigate = useNavigate();
+  const [ticketOpen, setTicketOpen] = React.useState(false);
+  const [issueText, setIssueText] = React.useState('');
 
   if (!trip) return null;
 
@@ -143,13 +145,38 @@ export default function ReceiptDrawer({ trip, onClose }) {
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => toast('Support ticket opened (demo) — our team responds in 5 mins', 'neutral')}
-          className="w-full text-[12px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] inline-flex items-center justify-center gap-1 pt-1"
-        >
-          <HelpCircle className="w-3.5 h-3.5" /> Report lost item or fare issue
-        </button>
+        {!ticketOpen ? (
+          <button
+            type="button"
+            onClick={() => setTicketOpen(true)}
+            className="w-full text-[12px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] inline-flex items-center justify-center gap-1 pt-1"
+          >
+            <HelpCircle className="w-3.5 h-3.5" /> Report lost item or fare issue
+          </button>
+        ) : (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!issueText.trim()) return;
+              const ticket = await submitSupportTicket(trip._id || trip.id, issueText.trim());
+              if (ticket) {
+                setIssueText('');
+                setTicketOpen(false);
+              }
+            }}
+            className="pt-2 border-t rf-divider space-y-2"
+          >
+            <input
+              value={issueText}
+              onChange={(e) => setIssueText(e.target.value)}
+              placeholder="Describe lost item or fare issue…"
+              className="rf-input w-full px-3 py-2 rounded-xl text-[12.5px]"
+            />
+            <button type="submit" className="rf-btn-primary w-full py-2 rounded-xl text-[12.5px] font-bold">
+              Submit Support Ticket
+            </button>
+          </form>
+        )}
       </motion.div>
     </motion.div>
   );

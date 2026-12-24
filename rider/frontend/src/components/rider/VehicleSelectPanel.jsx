@@ -21,7 +21,7 @@ import {
   Check,
 } from 'lucide-react';
 import { useRiderStore } from '../../context/RiderStoreContext';
-import { PROMO_CODES, NOTE_CHIPS } from '../../data/mockData';
+import { PROMO_CODES, NOTE_CHIPS } from '../../data/catalog';
 import { formatINR } from '../../utils/fareEngine';
 import VehicleIcon from './VehicleIcon';
 

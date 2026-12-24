@@ -1,4 +1,4 @@
-import { VEHICLE_FLEET, PROMO_CODES, RENTAL_PACKAGES } from '../data/mockData.js';
+import { VEHICLE_FLEET, PROMO_CODES, RENTAL_PACKAGES } from '../data/catalog.js';
 
 const toRad = (deg) => (deg * Math.PI) / 180;
 
