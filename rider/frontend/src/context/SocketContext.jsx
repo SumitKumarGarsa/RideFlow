@@ -1,25 +1,30 @@
-
-import React, { createContext, useEffect } from 'react';
+import React, { createContext, useMemo, useEffect } from 'react';
 import { io } from 'socket.io-client';
 
-export const SocketContext = createContext();
-
-const socket = io(`${import.meta.env.VITE_BASE_URL}`); // Replace with your server URL
+export const SocketContext = createContext({ socket: null });
 
 const SocketProvider = ({ children }) => {
-    useEffect(() => {
-        // Basic connection logic
-        socket.on('connect', () => {
-            console.log('Connected to server');
+    // Only connect eagerly when user visits legacy captain routes (avoid spamming localhost:4000 offline)
+    const socket = useMemo(() => {
+        const isCaptainPath = window.location.pathname.startsWith('/captain');
+        if (!isCaptainPath) return null;
+        return io(`${import.meta.env.VITE_BASE_URL || 'http://localhost:4000'}`, {
+            autoConnect: true,
+            reconnectionAttempts: 3,
         });
-
-        socket.on('disconnect', () => {
-            console.log('Disconnected from server');
-        });
-
     }, []);
 
-
+    useEffect(() => {
+        if (!socket) return undefined;
+        const onConnect = () => console.log('Connected to server');
+        const onDisconnect = () => console.log('Disconnected from server');
+        socket.on('connect', onConnect);
+        socket.on('disconnect', onDisconnect);
+        return () => {
+            socket.off('connect', onConnect);
+            socket.off('disconnect', onDisconnect);
+        };
+    }, [socket]);
 
     return (
         <SocketContext.Provider value={{ socket }}>

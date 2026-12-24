@@ -1,0 +1,227 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'rideflow-test-secret-key-min-32-chars';
+process.env.DB_CONNECT = ''; // force in-memory MongoDB for isolated tests
+process.env.GOOGLE_MAPS_API = 'your_mock_key';
+
+const app = require('../app');
+const connectToDb = require('../db/db');
+const { disconnectFromDb } = require('../db/db');
+
+let server;
+let baseUrl;
+
+async function req(method, path, { token, body } = {}) {
+    const res = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    return { status: res.status, data };
+}
+
+test.before(async () => {
+    await connectToDb('');
+    server = http.createServer(app);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    baseUrl = `http://127.0.0.1:${port}`;
+});
+
+test.after(async () => {
+    if (server) await new Promise((resolve) => server.close(resolve));
+    await disconnectFromDb();
+});
+
+test('health endpoint responds ok', async () => {
+    const res = await req('GET', '/health');
+    assert.equal(res.status, 200);
+    assert.equal(res.data.status, 'ok');
+});
+
+test('auth, security, wallet, paylater, and full non-auto-completing ride lifecycle', async () => {
+    // 1. Register rider
+    const regUser = await req('POST', '/users/register', {
+        body: {
+            fullname: { firstname: 'Anurag', lastname: 'Verma' },
+            email: 'anurag.test@rideflow.in',
+            password: 'password123',
+        },
+    });
+    assert.equal(regUser.status, 201);
+    assert.ok(regUser.data.token);
+    assert.equal(regUser.data.user.password, undefined, 'password must never be leaked on register');
+    const riderToken = regUser.data.token;
+
+    // 2. Duplicate email rejected
+    const dupUser = await req('POST', '/users/register', {
+        body: {
+            fullname: { firstname: 'Anurag' },
+            email: 'ANURAG.TEST@rideflow.in',
+            password: 'password123',
+        },
+    });
+    assert.equal(dupUser.status, 400);
+
+    // 3. Login rider (password must NOT leak)
+    const loginUser = await req('POST', '/users/login', {
+        body: { email: 'anurag.test@rideflow.in', password: 'password123' },
+    });
+    assert.equal(loginUser.status, 200);
+    assert.equal(loginUser.data.user.password, undefined, 'password must never be leaked on login');
+
+    // 4. Register two captains
+    const regCap1 = await req('POST', '/captains/register', {
+        body: {
+            fullname: { firstname: 'Rajesh', lastname: 'Sharma' },
+            email: 'rajesh.cap@rideflow.in',
+            password: 'password123',
+            vehicle: { model: 'WagonR', color: 'Silver', plate: 'DL01AB1111', capacity: 4, vehicleType: 'go' },
+        },
+    });
+    assert.equal(regCap1.status, 201);
+    assert.equal(regCap1.data.captain.password, undefined);
+    const cap1Token = regCap1.data.token;
+
+    const regCap2 = await req('POST', '/captains/register', {
+        body: {
+            fullname: { firstname: 'Vikram', lastname: 'Singh' },
+            email: 'vikram.cap@rideflow.in',
+            password: 'password123',
+            vehicle: { model: 'Dzire', color: 'White', plate: 'DL02CD2222', capacity: 4, vehicleType: 'premier' },
+        },
+    });
+    assert.equal(regCap2.status, 201);
+    const cap2Token = regCap2.data.token;
+
+    // 5. Role isolation
+    const badRole = await req('GET', '/captains/profile', { token: riderToken });
+    assert.equal(badRole.status, 403);
+
+    // 6. Rider wallet top-up + saved places
+    const topup = await req('POST', '/users/wallet/topup', {
+        token: riderToken,
+        body: { amount: 200 },
+    });
+    assert.equal(topup.status, 200);
+    assert.equal(topup.data.user.walletBalance, 685);
+
+    // 7. Create Daily ride paid via PayLater with ₹1 insurance & RIDEFIRST promo
+    const createRide = await req('POST', '/rides/create', {
+        token: riderToken,
+        body: {
+            pickup: 'Connaught Place',
+            destination: 'DLF CyberHub',
+            category: 'daily',
+            vehicleType: 'go',
+            distanceKm: 18,
+            insuranceFee: 1,
+            promoCode: 'RIDEFIRST',
+            paymentMethod: 'paylater',
+            note: 'Near Gate 2',
+        },
+    });
+    assert.equal(createRide.status, 201);
+    assert.equal(createRide.data.status, 'pending');
+    assert.ok(createRide.data.otp, 'owning rider receives start OTP');
+    assert.equal(createRide.data.insuranceFee, 1);
+    assert.equal(createRide.data.discount, 60);
+    const rideId = createRide.data._id;
+    const otp = createRide.data.otp;
+
+    // 8. Active ride stays strictly pending (never auto-completes!)
+    const activeCheck = await req('GET', '/rides/active', { token: riderToken });
+    assert.equal(activeCheck.status, 200);
+    assert.equal(activeCheck.data.ride.status, 'pending');
+
+    // 9. Captain 1 accepts atomically; Captain 2 gets 409 conflict
+    const accept1 = await req('POST', '/rides/confirm', { token: cap1Token, body: { rideId } });
+    assert.equal(accept1.status, 200);
+    assert.equal(accept1.data.status, 'accepted');
+    assert.equal(accept1.data.otp, undefined, 'captain must not receive OTP on confirm');
+
+    const accept2 = await req('POST', '/rides/confirm', { token: cap2Token, body: { rideId } });
+    assert.equal(accept2.status, 409);
+
+    // 10. Captain marks arrived
+    const arrived = await req('POST', '/rides/arrived', { token: cap1Token, body: { rideId } });
+    assert.equal(arrived.status, 200);
+    assert.equal(arrived.data.status, 'arrived');
+
+    // 11. Wrong OTP rejected & wrong captain rejected
+    const badOtp = await req('POST', '/rides/start-ride', { token: cap1Token, body: { rideId, otp: '0000' } });
+    assert.equal(badOtp.status, 400);
+
+    const badCap = await req('POST', '/rides/start-ride', { token: cap2Token, body: { rideId, otp } });
+    assert.equal(badCap.status, 403);
+
+    // 12. Right OTP starts ride -> status ongoing
+    const started = await req('POST', '/rides/start-ride', { token: cap1Token, body: { rideId, otp } });
+    assert.equal(started.status, 200);
+    assert.equal(started.data.status, 'ongoing');
+
+    // 13. Chat message persists
+    const chat = await req('POST', `/rides/${rideId}/message`, {
+        token: riderToken,
+        body: { text: 'I am near Gate 2' },
+    });
+    assert.equal(chat.status, 201);
+    assert.equal(chat.data.msg.sender, 'rider');
+
+    // 14. End ride -> completed & charges PayLater
+    const ended = await req('POST', '/rides/end-ride', { token: cap1Token, body: { rideId } });
+    assert.equal(ended.status, 200);
+    assert.equal(ended.data.status, 'completed');
+
+    const profAfter = await req('GET', '/users/profile', { token: riderToken });
+    assert.equal(profAfter.data.user.payLaterUsed, createRide.data.fare);
+
+    // 15. Settle PayLater
+    const settle = await req('POST', '/users/paylater/settle', { token: riderToken });
+    assert.equal(settle.status, 200);
+    assert.equal(settle.data.user.payLaterUsed, 0);
+
+    // 16. Rate ride
+    const rated = await req('POST', '/rides/rate', {
+        token: riderToken,
+        body: { rideId, rating: 5, tip: 20, tags: ['Smooth driving'] },
+    });
+    assert.equal(rated.status, 200);
+    assert.equal(rated.data.ride.rating, 5);
+    assert.equal(rated.data.ride.tip, 20);
+
+    // 17. Rental & cancel flow
+    const rental = await req('POST', '/rides/create', {
+        token: riderToken,
+        body: {
+            pickup: 'Hauz Khas',
+            destination: 'Rental · 4 hrs / 40 km',
+            category: 'rental',
+            rentalPackageId: '4h-40',
+            vehicleType: 'premier',
+            paymentMethod: 'upi',
+        },
+    });
+    assert.equal(rental.status, 201);
+    assert.equal(rental.data.category, 'rental');
+    assert.equal(rental.data.status, 'pending');
+
+    const cancelled = await req('POST', '/rides/cancel', {
+        token: riderToken,
+        body: { rideId: rental.data._id, reason: 'Changed plan' },
+    });
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.data.ride.status, 'cancelled');
+
+    // 18. Logout revokes token
+    const logout = await req('GET', '/users/logout', { token: riderToken });
+    assert.equal(logout.status, 200);
+    const revoked = await req('GET', '/users/profile', { token: riderToken });
+    assert.equal(revoked.status, 401);
+});

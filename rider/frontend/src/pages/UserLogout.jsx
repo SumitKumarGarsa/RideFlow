@@ -1,26 +1,29 @@
-import React from 'react'
-import axios from 'axios'
-import { useNavigate } from 'react-router-dom'
+import React, { useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useRiderStore } from '../context/RiderStoreContext';
+import { riderApi, getStoredRiderToken, setStoredRiderToken } from '../services/api';
 
-export const UserLogout = () => {
+export default function UserLogout() {
+  const navigate = useNavigate();
+  const { setActiveRide, setBookingStage, toast } = useRiderStore();
 
-    const token = localStorage.getItem('token')
-    const navigate = useNavigate()
+  useEffect(() => {
+    const token = getStoredRiderToken();
+    if (token) {
+      riderApi.logout().catch(() => {});
+    }
+    setStoredRiderToken(null);
+    localStorage.removeItem('rideflow_rider_session');
+    localStorage.removeItem('rideflow_active_ride');
+    setActiveRide(null);
+    setBookingStage('search');
+    toast('Signed out cleanly', 'neutral');
+    navigate('/login', { replace: true });
+  }, [navigate, setActiveRide, setBookingStage, toast]);
 
-    axios.get(`${import.meta.env.VITE_API_URL}/users/logout`, {
-        headers: {
-            Authorization: `Bearer ${token}`
-        }
-    }).then((response) => {
-        if (response.status === 200) {
-            localStorage.removeItem('token')
-            navigate('/login')
-        }
-    })
-
-    return (
-        <div>UserLogout</div>
-    )
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--ink-muted)] text-sm font-medium">
+      Signing out…
+    </div>
+  );
 }
-
-export default UserLogout

@@ -1,20 +1,14 @@
 const userModel = require('../models/user.model');
 
-
-module.exports.createUser = async ({
-    firstname, lastname, email, password
-}) => {
+module.exports.createUser = async ({ firstname, lastname = '', email, password, phone }) => {
     if (!firstname || !email || !password) {
-        throw new Error('All fields are required');
+        throw new Error('First name, email, and password are required');
     }
-    const user = userModel.create({
-        fullname: {
-            firstname,
-            lastname
-        },
-        email,
-        password
-    })
-
+    const user = await userModel.create({
+        fullname: { firstname, lastname },
+        email: email.toLowerCase().trim(),
+        password,
+        ...(phone ? { phone } : {}),
+    });
     return user;
-}
+};

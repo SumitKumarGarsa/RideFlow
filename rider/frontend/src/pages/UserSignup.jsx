@@ -1,202 +1,232 @@
-import React, { useState, useContext } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import axios from 'axios'
-import { UserDataContext } from '../context/UserContext'
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { Eye, EyeOff, ArrowRight, CheckCircle2 } from 'lucide-react';
+import BrandMark from '../components/rider/BrandMark';
+import { useRiderStore } from '../context/RiderStoreContext';
+import { riderApi, setStoredRiderToken } from '../services/api';
 
-const UserSignup = () => {
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [firstName, setFirstName] = useState('')
-  const [lastName, setLastName] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+export default function UserSignup() {
+  const { setRider, applyServerUser, backendConnected, toast } = useRiderStore();
+  const navigate = useNavigate();
 
-  const navigate = useNavigate()
-  const { setUser } = useContext(UserDataContext)
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
 
-  const submitHandler = async (e) => {
-    e.preventDefault()
-    setLoading(true)
-    setError('')
-    try {
-      const response = await axios.post(`${import.meta.env.VITE_BASE_URL}/users/register`, {
-        fullname: { firstname: firstName, lastname: lastName },
-        email,
-        password
-      })
-      if (response.status === 201) {
-        setUser(response.data.user)
-        localStorage.setItem('token', response.data.token)
-        navigate('/home')
-      }
-    } catch (err) {
-      setError(err.response?.data?.message || 'Something went wrong. Please try again.')
-    } finally {
-      setLoading(false)
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    if (firstName.trim().length < 2) {
+      setError('First name must be at least 2 characters.');
+      return;
     }
-    setEmail(''); setFirstName(''); setLastName(''); setPassword('')
-  }
+    if (!email.includes('@')) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+
+    if (backendConnected) {
+      try {
+        const res = await riderApi.register({
+          fullname: { firstname: firstName.trim(), lastname: lastName.trim() },
+          email: email.trim(),
+          password,
+          phone: phone.trim() || '+91 98110 42108',
+        });
+        setStoredRiderToken(res.data.token);
+        applyServerUser(res.data.user);
+        toast('Account created — welcome to RideFlow!', 'transit');
+        navigate('/home');
+        return;
+      } catch (err) {
+        setError(err.response?.data?.message || 'Could not create account.');
+        return;
+      }
+    }
+
+    setRider({
+      id: `rider-${Date.now()}`,
+      name: `${firstName.trim()} ${lastName.trim()}`.trim(),
+      email: email.trim(),
+      phone: phone.trim() || '+91 98110 42108',
+      rating: 5.0,
+      memberSince: '2026',
+      isDemo: true,
+    });
+    toast('Account created — welcome to RideFlow!', 'transit');
+    navigate('/home');
+  };
 
   return (
-    <div className='min-h-screen w-full flex items-center justify-center relative overflow-hidden py-8' style={{
-      background: 'linear-gradient(135deg, #070B14 0%, #0d1120 50%, #120810 100%)'
-    }}>
-      {/* Glow orbs */}
-      <div className='absolute top-[-15%] right-[-10%] w-[450px] h-[450px] rounded-full opacity-20 blur-3xl pointer-events-none' style={{ background: 'radial-gradient(circle, #ff2d78, transparent)' }} />
-      <div className='absolute bottom-[-15%] left-[-10%] w-80 h-80 rounded-full opacity-10 blur-3xl pointer-events-none' style={{ background: 'radial-gradient(circle, #7c3aed, transparent)' }} />
-
-      {/* Grid overlay */}
-      <div className='absolute inset-0 opacity-[0.03] pointer-events-none' style={{
-        backgroundImage: 'linear-gradient(rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.5) 1px, transparent 1px)',
-        backgroundSize: '40px 40px'
-      }} />
-
-      <div className='relative w-full max-w-md mx-4'>
-        {/* Logo */}
-        <div className='flex items-center gap-3 mb-7 justify-center'>
-          <div className='relative'>
-            <div className='absolute inset-0 rounded-full blur-md opacity-70' style={{ background: 'linear-gradient(135deg, #ff2d78, #ff6b35)' }} />
-            <img src='/images/riderflow-logo.png' alt='RiderFlow' className='relative w-11 h-11 rounded-full ring-2 ring-white/10' />
-          </div>
-          <span className='text-white font-bold text-2xl tracking-tight'>RiderFlow</span>
+    <div className="min-h-screen w-full grid lg:grid-cols-2 bg-[var(--bg)] text-[var(--ink)]">
+      <div className="flex flex-col justify-between p-6 sm:p-10 lg:p-14">
+        <div className="flex items-center justify-between">
+          <Link to="/">
+            <BrandMark size="md" />
+          </Link>
+          <Link to="/home" className="text-[12.5px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)]">
+            Explore map →
+          </Link>
         </div>
 
-        {/* Card */}
-        <div className='rounded-3xl p-8' style={{
-          background: 'rgba(255, 255, 255, 0.04)',
-          border: '1px solid rgba(255, 255, 255, 0.08)',
-          backdropFilter: 'blur(24px)',
-          boxShadow: '0 32px 64px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.06)'
-        }}>
-          <div className='mb-6'>
-            <h2 className='text-white text-2xl font-bold mb-1'>Create account 🚀</h2>
-            <p className='text-gray-500 text-sm'>Join thousands of riders on RiderFlow</p>
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35 }}
+          className="w-full max-w-sm mx-auto py-8 space-y-5"
+        >
+          <div>
+            <h1 className="text-[28px] font-extrabold tracking-[-0.035em]">
+              Create your account
+            </h1>
+            <p className="text-[13.5px] text-[var(--ink-muted)] mt-1">
+              Start with ₹485 demo wallet balance & promo <span className="font-mono font-bold text-[var(--ink)]">RIDEFIRST</span>.
+            </p>
           </div>
 
           {error && (
-            <div className='mb-5 px-4 py-3 rounded-xl text-sm flex items-center gap-2' style={{ background: 'rgba(255, 45, 120, 0.12)', border: '1px solid rgba(255, 45, 120, 0.3)', color: '#ff6b9d' }}>
-              <i className="ri-error-warning-line"></i> {error}
+            <div className="px-3.5 py-2.5 rounded-xl bg-danger-light border border-danger-border text-danger text-[12.5px] font-medium">
+              {error}
             </div>
           )}
 
-          <form onSubmit={submitHandler} className='space-y-4'>
-            {/* Name row */}
-            <div>
-              <label className='block text-gray-400 text-xs font-medium mb-2 uppercase tracking-wider'>Full Name</label>
-              <div className='flex gap-3'>
-                <div className='relative flex-1'>
-                  <i className="ri-user-line absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500 text-base"></i>
-                  <input
-                    required
-                    type='text'
-                    value={firstName}
-                    onChange={e => setFirstName(e.target.value)}
-                    placeholder='First name'
-                    className='w-full pl-10 pr-4 py-3.5 rounded-xl text-white placeholder-gray-600 text-sm outline-none transition-all'
-                    style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}
-                    onFocus={e => e.target.style.borderColor = 'rgba(255,45,120,0.6)'}
-                    onBlur={e => e.target.style.borderColor = 'rgba(255,255,255,0.08)'}
-                  />
-                </div>
-                <div className='relative flex-1'>
-                  <input
-                    required
-                    type='text'
-                    value={lastName}
-                    onChange={e => setLastName(e.target.value)}
-                    placeholder='Last name'
-                    className='w-full px-4 py-3.5 rounded-xl text-white placeholder-gray-600 text-sm outline-none transition-all'
-                    style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}
-                    onFocus={e => e.target.style.borderColor = 'rgba(255,45,120,0.6)'}
-                    onBlur={e => e.target.style.borderColor = 'rgba(255,255,255,0.08)'}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Email */}
-            <div>
-              <label className='block text-gray-400 text-xs font-medium mb-2 uppercase tracking-wider'>Email Address</label>
-              <div className='relative'>
-                <i className="ri-mail-line absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 text-lg"></i>
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1">
+                  First name
+                </label>
                 <input
                   required
-                  type='email'
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  placeholder='you@example.com'
-                  className='w-full pl-12 pr-4 py-3.5 rounded-xl text-white placeholder-gray-600 text-sm outline-none transition-all'
-                  style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}
-                  onFocus={e => e.target.style.borderColor = 'rgba(255,45,120,0.6)'}
-                  onBlur={e => e.target.style.borderColor = 'rgba(255,255,255,0.08)'}
+                  type="text"
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  placeholder="Anurag"
+                  className="rf-input w-full px-3.5 py-2.5 rounded-xl text-[13.5px]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1">
+                  Last name
+                </label>
+                <input
+                  type="text"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  placeholder="Verma"
+                  className="rf-input w-full px-3.5 py-2.5 rounded-xl text-[13.5px]"
                 />
               </div>
             </div>
 
-            {/* Password */}
             <div>
-              <label className='block text-gray-400 text-xs font-medium mb-2 uppercase tracking-wider'>Password</label>
-              <div className='relative'>
-                <i className="ri-lock-line absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 text-lg"></i>
+              <label className="block text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1">
+                Phone number
+              </label>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+91 98110 42108"
+                className="rf-input w-full px-3.5 py-2.5 rounded-xl text-[13.5px]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1">
+                Email address
+              </label>
+              <input
+                required
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="rf-input w-full px-3.5 py-2.5 rounded-xl text-[13.5px]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1">
+                Password
+              </label>
+              <div className="relative">
                 <input
                   required
                   type={showPassword ? 'text' : 'password'}
                   value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  placeholder='Min 6 characters'
-                  className='w-full pl-12 pr-12 py-3.5 rounded-xl text-white placeholder-gray-600 text-sm outline-none transition-all'
-                  style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}
-                  onFocus={e => e.target.style.borderColor = 'rgba(255,45,120,0.6)'}
-                  onBlur={e => e.target.style.borderColor = 'rgba(255,255,255,0.08)'}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Min 6 characters"
+                  className="rf-input w-full pl-3.5 pr-11 py-2.5 rounded-xl text-[13.5px]"
                 />
-                <button type='button' onClick={() => setShowPassword(!showPassword)} className='absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300 transition-colors'>
-                  <i className={`ri-eye${showPassword ? '-off' : ''}-line text-lg`}></i>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
             </div>
 
-            {/* Submit */}
             <button
-              type='submit'
-              disabled={loading}
-              className='w-full py-4 rounded-xl text-white font-semibold text-base flex items-center justify-center gap-2 transition-all active:scale-[0.98] mt-2 disabled:opacity-60'
-              style={{
-                background: loading ? 'rgba(255,45,120,0.5)' : 'linear-gradient(135deg, #ff2d78, #ff6b35)',
-                boxShadow: '0 8px 24px rgba(255, 45, 120, 0.35)'
-              }}
+              type="submit"
+              className="rf-btn-primary w-full py-3.5 rounded-xl text-[14px] font-bold inline-flex items-center justify-center gap-2 mt-1"
             >
-              {loading ? (
-                <><i className="ri-loader-4-line animate-spin"></i> Creating account...</>
-              ) : (
-                <><i className="ri-user-add-line"></i> Create Account</>
-              )}
+              Create Account <ArrowRight className="w-4 h-4" />
             </button>
           </form>
 
-          <p className='text-center text-gray-500 text-sm mt-6'>
+          <p className="text-[13px] text-[var(--ink-muted)] text-center">
             Already have an account?{' '}
-            <Link to='/login' className='font-medium hover:underline' style={{ color: '#ff2d78' }}>Sign in</Link>
+            <Link to="/login" className="font-bold text-[var(--ink)] hover:underline">
+              Sign in
+            </Link>
           </p>
+        </motion.div>
 
-          <p className='text-center text-gray-600 text-[10px] mt-4 leading-relaxed'>
-            By creating an account, you agree to our{' '}
-            <span className='underline cursor-pointer text-gray-500'>Terms of Service</span> and{' '}
-            <span className='underline cursor-pointer text-gray-500'>Privacy Policy</span>.
-          </p>
+        <div className="flex items-center justify-between text-[12px] text-[var(--ink-muted)]">
+          <span>RideFlow Rider Portal</span>
+          <Link to="/captain-signup" className="font-semibold hover:text-[var(--ink)]">
+            Register as driver →
+          </Link>
         </div>
+      </div>
 
-        {/* Captain signup */}
-        <Link to='/captain-signup' className='flex items-center justify-center gap-2 w-full py-3.5 rounded-2xl text-sm font-medium mt-4 transition-all active:scale-[0.98]' style={{
-          background: 'rgba(255,255,255,0.04)',
-          border: '1px solid rgba(255,255,255,0.08)',
-          color: '#a3b3cc'
-        }}>
-          <i className="ri-steering-2-line text-base"></i> Register as a Captain instead
-        </Link>
+      <div className="hidden lg:flex flex-col justify-between p-14 bg-[var(--bg-stone)] border-l rf-divider rf-bg-grid">
+        <div className="text-[12px] font-bold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+          Rider First
+        </div>
+        <div className="space-y-5 max-w-md">
+          <h2 className="text-[36px] font-extrabold tracking-[-0.035em] leading-[1.08]">
+            One app for every daily commute.
+          </h2>
+          <div className="space-y-3 text-[14px] text-[var(--ink-soft)]">
+            {[
+              '30% off your first trip with code RIDEFIRST',
+              'Guaranteed fixed fares across Daily, Rentals & Outstation',
+              'Save Home, Work & favorite stops for 1-tap booking',
+            ].map((item) => (
+              <div key={item} className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-transit mt-0.5 shrink-0" />
+                <span>{item}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="text-[12px] text-[var(--ink-muted)]">
+          Local frontend prototype — backend sync coming next.
+        </div>
       </div>
     </div>
-  )
+  );
 }
-
-export default UserSignup

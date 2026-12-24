@@ -1,14 +1,16 @@
 {
-  "name": "backend",
-  "version": "1.0.0",
+  "name": "rideflow-rider-backend",
+  "version": "1.1.0",
   "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test tests/*.test.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "description": "",
+  "description": "RideFlow Rider & Dispatch API",
   "dependencies": {
     "axios": "^1.7.7",
     "bcrypt": "^5.1.1",

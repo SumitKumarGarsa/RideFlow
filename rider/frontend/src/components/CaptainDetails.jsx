@@ -26,13 +26,13 @@ const CaptainDetails = () => {
                 </div>
                 <div className='text-center'>
                     <i className="text-3xl mb-2 font-thin ri-speed-up-line text-white"></i>
-                    <h5 className='text-lg font-medium text-white'>10.2</h5>
-                    <p className='text-sm text-gray-400'>Hours Online</p>
+                    <h5 className='text-lg font-medium text-white'>142 km</h5>
+                    <p className='text-sm text-gray-400'>Distance</p>
                 </div>
                 <div className='text-center'>
                     <i className="text-3xl mb-2 font-thin ri-booklet-line text-white"></i>
-                    <h5 className='text-lg font-medium text-white'>10.2</h5>
-                    <p className='text-sm text-gray-400'>Hours Online</p>
+                    <h5 className='text-lg font-medium text-white'>18</h5>
+                    <p className='text-sm text-gray-400'>Trips Done</p>
                 </div>
 
             </div>

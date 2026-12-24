@@ -1,29 +1,58 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+@import 'leaflet/dist/leaflet.css';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --bg: #ffffff;
+    --bg-stone: #f6f6f4;
+    --bg-hover: #ecece8;
+    --line: #e6e6e2;
+    --line-strong: #d2d2cc;
+    --ink: #111111;
+    --ink-soft: #4a4a46;
+    --ink-muted: #76766f;
+    --panel-bg: rgba(255, 255, 255, 0.98);
+  }
+
+  .dark {
+    --bg: #0f0f0e;
+    --bg-stone: #171715;
+    --bg-hover: #22221f;
+    --line: #2a2a26;
+    --line-strong: #3b3b36;
+    --ink: #f5f5f2;
+    --ink-soft: #b2b2aa;
+    --ink-muted: #808078;
+    --panel-bg: rgba(20, 20, 18, 0.98);
+  }
+
   * {
-    font-family: 'Inter', sans-serif;
+    box-sizing: border-box;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
-  body {
-    @apply bg-[#070B14] text-white overflow-x-hidden;
+  html,
+  body,
+  #root {
+    height: 100%;
   }
 
-  input:-webkit-autofill,
-  input:-webkit-autofill:hover,
-  input:-webkit-autofill:focus {
-    -webkit-box-shadow: 0 0 0px 1000px rgba(255,255,255,0.05) inset !important;
-    -webkit-text-fill-color: white !important;
-    caret-color: white;
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg);
+    color: var(--ink);
+    overflow-x: hidden;
   }
-  
-  /* Custom Scrollbar for better dark UI */
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Custom refined scrollbars */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -32,65 +61,181 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.1);
-    border-radius: 4px;
+    background: rgba(118, 118, 111, 0.25);
+    border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.2);
+    background: rgba(118, 118, 111, 0.45);
   }
 }
 
 @layer utilities {
-  .animate-spin {
-    animation: spin 1s linear infinite;
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
-  @keyframes spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
-  }
-
-  /* RiderFlow Custom Design Utilities */
-  .bg-theme-gradient {
-    background: linear-gradient(135deg, #070B14 0%, #0d1120 50%, #120810 100%);
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
   }
 
-  .text-gradient {
-    background: linear-gradient(90deg, #ff2d78, #ff9a56);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
+  .rf-panel {
+    background-color: var(--panel-bg);
+    border: 1px solid var(--line);
+    color: var(--ink);
   }
 
-  .btn-primary {
-    background: linear-gradient(135deg, #ff2d78, #ff6b35);
-    box-shadow: 0 8px 32px rgba(255, 45, 120, 0.3);
-    @apply text-white font-semibold transition-all active:scale-[0.98];
+  .rf-input {
+    background-color: var(--bg-stone);
+    border: 1px solid transparent;
+    color: var(--ink);
+    transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
   }
-  .btn-primary:disabled {
-    opacity: 0.6;
-    box-shadow: none;
-    pointer-events: none;
+  .rf-input::placeholder {
+    color: var(--ink-muted);
   }
-
-  .glass-panel {
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
+  .rf-input:hover {
+    background-color: var(--bg-hover);
   }
-  
-  .glass-card {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    backdrop-filter: blur(16px);
+  .rf-input:focus {
+    background-color: var(--bg);
+    border-color: var(--ink);
+    outline: none;
   }
 
-  .input-dark {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    @apply text-white placeholder-gray-500 outline-none transition-all;
+  .rf-btn-primary {
+    background-color: var(--ink);
+    color: var(--bg);
+    transition: transform 140ms ease, opacity 140ms ease, background-color 140ms ease;
   }
-  .input-dark:focus {
-    border-color: rgba(255, 45, 120, 0.5);
-    background: rgba(255, 255, 255, 0.08);
+  .rf-btn-primary:hover:not(:disabled) {
+    opacity: 0.9;
   }
+  .rf-btn-primary:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+  .rf-btn-primary:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .rf-btn-secondary {
+    background-color: var(--bg-stone);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease;
+  }
+  .rf-btn-secondary:hover:not(:disabled) {
+    background-color: var(--bg-hover);
+    border-color: var(--line-strong);
+  }
+  .rf-btn-secondary:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .rf-divider {
+    border-color: var(--line);
+  }
+
+  .rf-bg-grid {
+    background-image:
+      linear-gradient(to right, rgba(17, 17, 17, 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(17, 17, 17, 0.045) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+  .dark .rf-bg-grid {
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  }
+}
+
+/* Leaflet architectural monochrome styling (free OSM tiles, zero API key) */
+.leaflet-container {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  background-color: #f1f1ed;
+  z-index: 1;
+}
+.dark .leaflet-container {
+  background-color: #141412;
+}
+.rf-map-tiles {
+  filter: grayscale(0.88) contrast(0.95) brightness(1.03);
+}
+.dark .rf-map-tiles {
+  filter: invert(100%) hue-rotate(180deg) grayscale(0.86) brightness(0.9) contrast(0.94);
+}
+.leaflet-control-attribution {
+  font-size: 9px !important;
+  opacity: 0.55;
+  background: rgba(255, 255, 255, 0.72) !important;
+  border-radius: 6px 0 0 0;
+  padding: 1px 5px !important;
+}
+.dark .leaflet-control-attribution {
+  background: rgba(15, 15, 14, 0.72) !important;
+  color: #a0a09a !important;
+}
+.dark .leaflet-control-attribution a {
+  color: #d4d4ce !important;
+}
+
+@keyframes rf-pulse-ring {
+  0% {
+    transform: translate(-50%, -50%) scale(0.75);
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.6);
+    opacity: 0;
+  }
+}
+.rf-pulse-ring {
+  animation: rf-pulse-ring 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes rf-dash-flow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+  .rf-route-dash {
+  animation: rf-dash-flow 1.2s linear infinite;
+}
+
+@keyframes rf-stage-in {
+  from {
+    opacity: 0.01;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.rf-stage-in {
+  animation: rf-stage-in 170ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Subtle custom range input */
+input[type='range'].rf-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  outline: none;
+}
+input[type='range'].rf-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 3px solid var(--bg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  transition: transform 140ms ease;
+}
+input[type='range'].rf-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
 }

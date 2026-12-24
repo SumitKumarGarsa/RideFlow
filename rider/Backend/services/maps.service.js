@@ -3,30 +3,23 @@ const captainModel = require('../models/captain.model');
 
 module.exports.getAddressCoordinate = async (address) => {
     const apiKey = process.env.GOOGLE_MAPS_API;
-    
-    // Mock for local development without API key
+
     if (!apiKey || apiKey.includes('your_')) {
-        return { ltd: 40.7128 + Math.random() * 0.01, lng: -74.0060 + Math.random() * 0.01 };
+        // Default around Connaught Place, New Delhi for local development
+        return {
+            ltd: 28.6315 + (Math.random() - 0.5) * 0.04,
+            lng: 77.2167 + (Math.random() - 0.5) * 0.04,
+        };
     }
 
     const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${apiKey}`;
-
-    try {
-        const response = await axios.get(url);
-        if (response.data.status === 'OK') {
-            const location = response.data.results[ 0 ].geometry.location;
-            return {
-                ltd: location.lat,
-                lng: location.lng
-            };
-        } else {
-            throw new Error('Unable to fetch coordinates');
-        }
-    } catch (error) {
-        console.error(error);
-        throw error;
+    const response = await axios.get(url);
+    if (response.data.status === 'OK') {
+        const location = response.data.results[0].geometry.location;
+        return { ltd: location.lat, lng: location.lng };
     }
-}
+    throw new Error('Unable to fetch coordinates');
+};
 
 module.exports.getDistanceTime = async (origin, destination) => {
     if (!origin || !destination) {
@@ -34,37 +27,24 @@ module.exports.getDistanceTime = async (origin, destination) => {
     }
 
     const apiKey = process.env.GOOGLE_MAPS_API;
-
-    // Mock for local development without API key
     if (!apiKey || apiKey.includes('your_')) {
         return {
-            distance: { text: "15 km", value: 15000 },
-            duration: { text: "25 mins", value: 1500 }
+            distance: { text: '12 km', value: 12000 },
+            duration: { text: '26 mins', value: 1560 },
         };
     }
 
     const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${encodeURIComponent(origin)}&destinations=${encodeURIComponent(destination)}&key=${apiKey}`;
-
-    try {
-
-
-        const response = await axios.get(url);
-        if (response.data.status === 'OK') {
-
-            if (response.data.rows[ 0 ].elements[ 0 ].status === 'ZERO_RESULTS') {
-                throw new Error('No routes found');
-            }
-
-            return response.data.rows[ 0 ].elements[ 0 ];
-        } else {
-            throw new Error('Unable to fetch distance and time');
+    const response = await axios.get(url);
+    if (response.data.status === 'OK') {
+        const el = response.data.rows[0].elements[0];
+        if (el.status === 'ZERO_RESULTS') {
+            throw new Error('No routes found');
         }
-
-    } catch (err) {
-        console.error(err);
-        throw err;
+        return el;
     }
-}
+    throw new Error('Unable to fetch distance and time');
+};
 
 module.exports.getAutoCompleteSuggestions = async (input) => {
     if (!input) {
@@ -72,45 +52,35 @@ module.exports.getAutoCompleteSuggestions = async (input) => {
     }
 
     const apiKey = process.env.GOOGLE_MAPS_API;
-
-    // Mock for local development without API key
     if (!apiKey || apiKey.includes('your_')) {
         return [
-            `${input} Street, New York, NY`,
-            `${input} Avenue, New York, NY`,
-            `${input} Plaza, New York, NY`
+            `${input}, Connaught Place, New Delhi`,
+            `${input}, Hauz Khas, New Delhi`,
+            `${input}, DLF CyberHub, Gurugram`,
         ];
     }
 
     const url = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(input)}&key=${apiKey}`;
-
-    try {
-        const response = await axios.get(url);
-        if (response.data.status === 'OK') {
-            return response.data.predictions.map(prediction => prediction.description).filter(value => value);
-        } else {
-            throw new Error('Unable to fetch suggestions');
-        }
-    } catch (err) {
-        console.error(err);
-        throw err;
+    const response = await axios.get(url);
+    if (response.data.status === 'OK') {
+        return response.data.predictions.map((p) => p.description).filter(Boolean);
     }
-}
+    throw new Error('Unable to fetch suggestions');
+};
 
-module.exports.getCaptainsInTheRadius = async (ltd, lng, radius) => {
+module.exports.getCaptainsInTheRadius = async (ltd, lng, radiusKm = 5) => {
+    const latNum = Number(ltd);
+    const lngNum = Number(lng);
+    if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
+        return [];
+    }
 
-    // radius in km
-
-
-    const captains = await captainModel.find({
-        location: {
+    // Proper GeoJSON [lng, ltd] order with 2dsphere index
+    return captainModel.find({
+        geoLocation: {
             $geoWithin: {
-                $centerSphere: [ [ ltd, lng ], radius / 6371 ]
-            }
-        }
+                $centerSphere: [[lngNum, latNum], radiusKm / 6371],
+            },
+        },
     });
-
-    return captains;
-
-
-}
+};
