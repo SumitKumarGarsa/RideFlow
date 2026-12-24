@@ -94,7 +94,7 @@ export default function TripsPage() {
                 </div>
                 <div className="text-right tabular-nums shrink-0">
                   <div className="text-[17px] font-extrabold">{formatINR(t.fare)}</div>
-                  <div className="text-[11px] text-transit font-bold">
+                  <div className={`text-[11px] font-bold ${t.status === 'completed' ? 'text-transit' : 'text-[var(--ink-muted)]'}`}>
                     {t.status === 'completed' ? `Net ${formatINR(Math.round((t.fare || 0) * 0.85))}` : 'Cancelled'}
                   </div>
                 </div>

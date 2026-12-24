@@ -219,14 +219,76 @@ test('auth, security, wallet, paylater, and full non-auto-completing ride lifecy
     assert.equal(cancelled.status, 200);
     assert.equal(cancelled.data.ride.status, 'cancelled');
 
-    // 18. Logout revokes token
+    // 18. SOS, Support ticket, Captain earnings/payout/documents/message, and dev routes removed
+    const sos = await req('POST', `/rides/${rideId}/sos`, {
+        token: riderToken,
+        body: { note: 'Test SOS alert' },
+    });
+    assert.equal(sos.status, 201);
+    assert.equal(sos.data.count, 1);
+
+    const ticket = await req('POST', `/rides/${rideId}/support`, {
+        token: riderToken,
+        body: { message: 'Left my umbrella' },
+    });
+    assert.equal(ticket.status, 201);
+    assert.equal(ticket.data.ticket.status, 'open');
+
+    const capMsg = await req('POST', `/captains/message/${rideId}`, {
+        token: cap1Token,
+        body: { text: 'Reached gate' },
+    });
+    assert.equal(capMsg.status, 201);
+    assert.equal(capMsg.data.msg.sender, 'captain');
+
+    const capStatus = await req('PATCH', '/captains/status', {
+        token: cap1Token,
+        body: { status: 'active' },
+    });
+    assert.equal(capStatus.status, 200);
+    assert.equal(capStatus.data.captain.status, 'active');
+
+    const capPending = await req('GET', '/captains/pending-rides?all=true', { token: cap1Token });
+    assert.equal(capPending.status, 200);
+
+    const capActive = await req('GET', '/captains/active-ride', { token: cap1Token });
+    assert.equal(capActive.status, 200);
+    assert.equal(capActive.data.ride, null);
+
+    const capEarnings = await req('GET', '/captains/earnings', { token: cap1Token });
+    assert.equal(capEarnings.status, 200);
+    assert.ok(capEarnings.data.summary.availableBalance > 0);
+
+    const capPayout = await req('POST', '/captains/payout', { token: cap1Token });
+    assert.equal(capPayout.status, 201);
+    assert.equal(capPayout.data.payout.status, 'processed');
+
+    const capEarningsAfter = await req('GET', '/captains/earnings', { token: cap1Token });
+    assert.equal(capEarningsAfter.data.summary.availableBalance, 0);
+
+    const capDocs = await req('PATCH', '/captains/documents', {
+        token: cap1Token,
+        body: { key: 'dl', number: 'DL01-2026-9988' },
+    });
+    assert.equal(capDocs.status, 200);
+    const dlDoc = capDocs.data.captain.documents.find((d) => d.key === 'dl');
+    assert.equal(dlDoc.status, 'verified');
+    assert.equal(dlDoc.number, 'DL01-2026-9988');
+
+    const devAssignGone = await req('POST', '/rides/dev/assign-captain', {
+        token: riderToken,
+        body: { rideId },
+    });
+    assert.equal(devAssignGone.status, 404, 'dev shortcut route must be removed');
+
+    // 19. Logout revokes token
     const logout = await req('GET', '/users/logout', { token: riderToken });
     assert.equal(logout.status, 200);
     const revoked = await req('GET', '/users/profile', { token: riderToken });
     assert.equal(revoked.status, 401);
 });
 
-test('real-time Socket.IO broadcasts captain GPS updates with heading & distance to rider', async () => {
+test('real-time Socket.IO broadcasts captain GPS updates with heading & distance and emits captain-disconnected', async () => {
     const { initializeSocket, broadcastCaptainLocation } = require('../socket');
     const ioClient = require('../../frontend/node_modules/socket.io-client');
     initializeSocket(server);
@@ -266,8 +328,13 @@ test('real-time Socket.IO broadcasts captain GPS updates with heading & distance
     await req('POST', '/rides/confirm', { token: regCap.data.token, body: { rideId } });
 
     const riderSocket = ioClient(baseUrl, { transports: ['websocket'] });
-    await new Promise((resolve) => riderSocket.on('connect', resolve));
+    const capSocket = ioClient(baseUrl, { transports: ['websocket'] });
+    await Promise.all([
+        new Promise((resolve) => riderSocket.on('connect', resolve)),
+        new Promise((resolve) => capSocket.on('connect', resolve)),
+    ]);
     riderSocket.emit('join', { userId: riderId, userType: 'user' });
+    capSocket.emit('join', { userId: capId, userType: 'captain' });
     await new Promise((resolve) => setTimeout(resolve, 150));
 
     const receivedPromise = new Promise((resolve, reject) => {
@@ -293,6 +360,18 @@ test('real-time Socket.IO broadcasts captain GPS updates with heading & distance
     assert.equal(gps.progress, 0.4);
     assert.ok(gps.distanceKm > 0);
     assert.ok(typeof gps.heading === 'number');
+
+    // Disconnect captain socket -> rider must receive captain-disconnected
+    const disconnectPromise = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for captain-disconnected')), 3000);
+        riderSocket.once('captain-disconnected', (payload) => {
+            clearTimeout(timeout);
+            resolve(payload);
+        });
+    });
+    capSocket.disconnect();
+    const disconnected = await disconnectPromise;
+    assert.equal(disconnected.captainId, capId);
 
     riderSocket.disconnect();
 });

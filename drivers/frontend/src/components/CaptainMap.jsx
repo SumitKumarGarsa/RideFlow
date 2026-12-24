@@ -44,8 +44,13 @@ export default function CaptainMap() {
     }).addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
-    setTimeout(() => map.invalidateSize(), 200);
+    const resizeTimer = setTimeout(() => {
+      if (mapRef.current === map) map.invalidateSize();
+    }, 200);
     return () => {
+      clearTimeout(resizeTimer);
+      captainMarkerRef.current = null;
+      map.stop();
       map.remove();
       mapRef.current = null;
     };

@@ -1,22 +1,9 @@
 const { validationResult } = require('express-validator');
 const rideService = require('../services/ride.service');
 const mapService = require('../services/maps.service');
-const { sendMessageToSocketId, broadcastToCaptains, broadcastCaptainLocation, computeBearing } = require('../socket');
+const { sendMessageToSocketId, broadcastToCaptains } = require('../socket');
 const rideModel = require('../models/ride.model');
 const captainModel = require('../models/captain.model');
-
-const activeSimStreams = new Map();
-
-function stopSimStream(rideId) {
-    const key = String(rideId);
-    const timer = activeSimStreams.get(key);
-    if (timer) {
-        clearInterval(timer);
-        activeSimStreams.delete(key);
-        return true;
-    }
-    return false;
-}
 
 function sanitizeRideForCaptain(rideDoc) {
     const obj = rideDoc.toObject ? rideDoc.toObject() : { ...rideDoc };
@@ -203,7 +190,6 @@ module.exports.cancelRide = async (req, res, next) => {
             userId: req.user._id,
             reason: req.body.reason,
         });
-        stopSimStream(ride._id);
 
         if (ride.captain?.socketId) {
             sendMessageToSocketId(ride.captain.socketId, {
@@ -246,176 +232,6 @@ module.exports.getNearbyCaptains = async (req, res, next) => {
     } catch (err) {
         return next(err);
     }
-};
-
-// Assign a REAL seeded MongoDB captain to the rider's pending ride (for full-stack testing before drivers/ app is connected)
-module.exports.devAssignCaptain = async (req, res, next) => {
-    try {
-        const { rideId, femalePreferred } = req.body;
-        const existing = await rideModel.findOne({ _id: rideId, user: req.user._id, status: 'pending' });
-        if (!existing) {
-            return res.status(404).json({ message: 'Pending ride not found' });
-        }
-
-        let captain = null;
-        if (femalePreferred) {
-            captain = await captainModel.findOne({ email: 'priya.captain@rideflow.in' });
-        }
-        if (!captain) {
-            captain = await captainModel.findOne({ 'vehicle.vehicleType': existing.vehicleType });
-        }
-        if (!captain) {
-            captain = await captainModel.findOne({});
-        }
-        if (!captain) {
-            return res.status(404).json({ message: 'No captains seeded in database' });
-        }
-
-        const ride = await rideService.confirmRide({ rideId: existing._id, captain });
-        return res.status(200).json({ ride });
-    } catch (err) {
-        return next(err);
-    }
-};
-
-// Advance ride state through real MongoDB service methods (arrived -> ongoing w/ OTP -> completed w/ Wallet/PayLater charge)
-module.exports.devAdvanceRide = async (req, res, next) => {
-    try {
-        const { rideId, target } = req.body;
-        const existing = await rideModel
-            .findOne({ _id: rideId, user: req.user._id })
-            .populate('captain')
-            .select('+otp');
-
-        if (!existing) return res.status(404).json({ message: 'Ride not found' });
-        if (!existing.captain) return res.status(400).json({ message: 'Assign a captain first' });
-
-        let updated;
-        if (target === 'arrived') {
-            stopSimStream(existing._id);
-            updated = await rideService.markArrived({ rideId: existing._id, captain: existing.captain });
-        } else if (target === 'ongoing') {
-            stopSimStream(existing._id);
-            updated = await rideService.startRide({
-                rideId: existing._id,
-                otp: existing.otp,
-                captain: existing.captain,
-            });
-        } else if (target === 'completed') {
-            stopSimStream(existing._id);
-            updated = await rideService.endRide({ rideId: existing._id, captain: existing.captain });
-        } else {
-            return res.status(400).json({ message: 'Invalid target status' });
-        }
-
-        // Re-include OTP for owning rider while not completed
-        const full = await rideModel.findById(updated._id).populate('captain').select('+otp');
-        const userDoc = await require('../models/user.model').findById(req.user._id);
-        return res.status(200).json({
-            ride: full,
-            user: userDoc ? userDoc.toSafeJSON() : null,
-        });
-    } catch (err) {
-        return next(err);
-    }
-};
-
-// Streams real captain GPS coordinates over Socket.IO (captain-location-update) & persists in MongoDB
-// Never skips OTP verification or auto-completes a ride!
-module.exports.devSimulateMove = async (req, res, next) => {
-    try {
-        const { rideId, path } = req.body;
-        const ride = await rideModel
-            .findOne({ _id: rideId, user: req.user._id })
-            .populate('user')
-            .populate('captain');
-
-        if (!ride || !ride.captain) {
-            return res.status(404).json({ message: 'Assigned active ride not found' });
-        }
-        if (!['accepted', 'ongoing'].includes(ride.status)) {
-            return res.status(400).json({ message: `Cannot simulate movement in status: ${ride.status}` });
-        }
-
-        const waypoints =
-            Array.isArray(path) && path.length >= 2
-                ? path.filter((p) => Array.isArray(p) && p.length === 2)
-                : ride.status === 'accepted'
-                ? [
-                      [
-                          ride.captain.location?.ltd || (ride.pickupPlace?.coords?.[0] || 28.6315) + 0.011,
-                          ride.captain.location?.lng || (ride.pickupPlace?.coords?.[1] || 77.2167) - 0.013,
-                      ],
-                      ride.pickupPlace?.coords?.length === 2 ? ride.pickupPlace.coords : [28.6315, 77.2167],
-                  ]
-                : [
-                      ride.pickupPlace?.coords?.length === 2 ? ride.pickupPlace.coords : [28.6315, 77.2167],
-                      ride.destinationPlace?.coords?.length === 2 ? ride.destinationPlace.coords : [28.6129, 77.2295],
-                  ];
-
-        stopSimStream(ride._id);
-
-        // Emit an immediate first point + smooth interval stream every 650ms
-        let idx = 0;
-        const totalSteps = waypoints.length;
-
-        const emitStep = async () => {
-            const currentRide = await rideModel
-                .findById(ride._id)
-                .populate('user')
-                .populate('captain');
-
-            if (!currentRide || !['accepted', 'ongoing'].includes(currentRide.status)) {
-                stopSimStream(ride._id);
-                return;
-            }
-
-            const pt = waypoints[Math.min(idx, totalSteps - 1)];
-            const nextPt = waypoints[Math.min(idx + 1, totalSteps - 1)];
-            const heading = Math.round(computeBearing(pt, nextPt));
-            const progress = totalSteps > 1 ? idx / (totalSteps - 1) : 1;
-
-            await broadcastCaptainLocation({
-                captainId: currentRide.captain._id,
-                rideDoc: currentRide,
-                ltd: pt[0],
-                lng: pt[1],
-                heading,
-                progress,
-            });
-
-            idx += 1;
-            if (idx >= totalSteps) {
-                stopSimStream(ride._id);
-                if (currentRide.user?.socketId) {
-                    sendMessageToSocketId(currentRide.user.socketId, {
-                        event: 'captain-stream-finished',
-                        data: { rideId: String(currentRide._id), status: currentRide.status },
-                    });
-                }
-            }
-        };
-
-        await emitStep();
-        if (idx < totalSteps) {
-            const timer = setInterval(() => {
-                emitStep().catch((err) => {
-                    console.error('Sim GPS step error:', err.message);
-                    stopSimStream(ride._id);
-                });
-            }, 650);
-            activeSimStreams.set(String(ride._id), timer);
-        }
-
-        return res.status(200).json({ streaming: true, totalSteps });
-    } catch (err) {
-        return next(err);
-    }
-};
-
-module.exports.devStopSimulateMove = async (req, res) => {
-    const stopped = stopSimStream(req.body.rideId);
-    return res.status(200).json({ stopped });
 };
 
 module.exports.triggerSos = async (req, res, next) => {

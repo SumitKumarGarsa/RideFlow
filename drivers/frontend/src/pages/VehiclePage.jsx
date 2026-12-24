@@ -105,10 +105,12 @@ export default function VehiclePage() {
                       className="flex gap-2"
                     >
                       <input
+                        id={`doc-${doc.key}`}
+                        aria-label={`${doc.name} number`}
                         value={docInputs[doc.key] || ''}
                         onChange={(e) => setDocInputs((prev) => ({ ...prev, [doc.key]: e.target.value }))}
                         placeholder="Enter document number to verify"
-                        className="rf-input flex-1 px-3 py-1.5 rounded-lg text-[12px] font-mono uppercase"
+                        className="rf-input flex-1 px-3 py-1.5 rounded-lg text-[12px] font-mono uppercase placeholder:normal-case placeholder:font-sans"
                       />
                       <button type="submit" className="rf-btn-secondary px-3 py-1.5 rounded-lg text-[12px] font-bold">
                         Save

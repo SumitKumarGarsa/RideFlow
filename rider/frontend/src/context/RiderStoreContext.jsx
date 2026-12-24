@@ -100,7 +100,7 @@ function mapServerRideToUi(doc) {
     captainLocation,
     distanceKm: Number(((doc.distance || 0) / 1000).toFixed(1)),
     durationMin: Math.max(1, Math.round((doc.duration || 600) / 60)),
-    etaToPickupMin: uiStatus === 'arrived' ? 0 : 0,
+    etaToPickupMin: uiStatus === 'arrived' ? 0 : null,
     baseFare: doc.baseFare || 0,
     distanceFare: doc.distanceFare || 0,
     timeFare: doc.timeFare || 0,
@@ -171,6 +171,11 @@ export function RiderStoreProvider({ children }) {
 
   const [toasts, setToasts] = useState([]);
   const socketRef = useRef(null);
+  const activeRideCaptainIdRef = useRef(null);
+
+  useEffect(() => {
+    activeRideCaptainIdRef.current = activeRide?.captain?.id || null;
+  }, [activeRide?.captain?.id]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -342,6 +347,15 @@ export function RiderStoreProvider({ children }) {
           progress: payload.progress != null ? payload.progress : prev.progress,
         };
       });
+    });
+
+    // Remove captain marker cleanly on disconnect (same lifecycle as Leaflet/Socket.IO tracker)
+    s.on('captain-disconnected', ({ captainId }) => {
+      if (!captainId) return;
+      setNearbyCaptains((prev) => prev.filter((c) => String(c._id) !== String(captainId)));
+      if (String(activeRideCaptainIdRef.current) === String(captainId)) {
+        setLiveCaptainLocation((prev) => (prev ? { ...prev, offline: true } : { offline: true }));
+      }
     });
 
     // Keep nearby active captains synced from MongoDB

@@ -259,7 +259,7 @@ export default function HomePage() {
                   <div className="p-6 rounded-xl border border-dashed rf-divider text-center space-y-1.5">
                     <div className="text-[13.5px] font-bold">Scanning for nearby rides…</div>
                     <p className="text-[12px] text-[var(--ink-muted)]">
-                      Book a ride on Rider (`:5173`) and it will appear here instantaneously.
+                      Waiting for live ride requests from riders in your area.
                     </p>
                   </div>
                 ) : (
@@ -278,7 +278,7 @@ export default function HomePage() {
                             </div>
                             <div className="text-[11px] text-[var(--ink-muted)] mt-0.5 inline-flex items-center gap-1">
                               <Star className="w-3 h-3 fill-signal-dot text-signal-dot" />
-                              {r.user?.rating || '4.92'} · {((r.distance || 0) / 1000).toFixed(1)} km · {r.paymentMethod?.toUpperCase()}
+                              {r.user?.rating != null ? r.user.rating : 'New'} · {((r.distance || 0) / 1000).toFixed(1)} km · {r.paymentMethod?.toUpperCase()}
                             </div>
                           </div>
                           <div className="text-right tabular-nums">

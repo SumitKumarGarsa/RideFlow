@@ -144,9 +144,15 @@ export default function RideFlowMap({
     markersLayerRef.current = L.layerGroup().addTo(map);
     vehiclesLayerRef.current = L.layerGroup().addTo(map);
 
-    setTimeout(() => map.invalidateSize(), 200);
+    const resizeTimer = setTimeout(() => {
+      if (mapRef.current === map) map.invalidateSize();
+    }, 200);
 
     return () => {
+      clearTimeout(resizeTimer);
+      if (captainAnimRef.current.raf) cancelAnimationFrame(captainAnimRef.current.raf);
+      captainMarkerRef.current = null;
+      map.stop();
       map.remove();
       mapRef.current = null;
     };
@@ -220,7 +226,9 @@ export default function RideFlowMap({
     if (effectivePickup?.coords) {
       const pickupLabel =
         activeRide?.status === 'arriving'
-          ? `Pickup · ${activeRide.etaToPickupMin}m`
+          ? activeRide.etaToPickupMin > 0
+            ? `Pickup · ${activeRide.etaToPickupMin}m`
+            : 'Pickup'
           : activeRide?.status === 'arrived'
           ? 'Captain is here'
           : effectivePickup.name.length > 18
@@ -260,7 +268,8 @@ export default function RideFlowMap({
       : previewPath;
     if (effectiveDest?.coords && !previewOnly) {
       const dropShort = effectiveDest.name.length > 16 ? effectiveDest.name.slice(0, 15) + '…' : effectiveDest.name;
-      const dropLabel = `${dropShort} · ${routeInfo.distanceKm} km`;
+      const distVal = activeRide?.distanceKm ?? routeInfo.distanceKm;
+      const dropLabel = `${dropShort} · ${distVal} km`;
       L.marker(effectiveDest.coords, {
         icon: L.divIcon({
           className: '',
@@ -353,6 +362,7 @@ export default function RideFlowMap({
     bookingStage,
     activeRide?.status,
     activeRide?.etaToPickupMin,
+    activeRide?.distanceKm,
     isDark,
     previewOnly,
     previewPickup,

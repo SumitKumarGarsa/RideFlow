@@ -174,7 +174,14 @@ function initializeSocket(server) {
         socket.on('disconnect', async () => {
             try {
                 await userModel.findOneAndUpdate({ socketId: socket.id }, { socketId: null });
-                await captainModel.findOneAndUpdate({ socketId: socket.id }, { socketId: null });
+                const cap = await captainModel.findOneAndUpdate(
+                    { socketId: socket.id },
+                    { socketId: null },
+                    { new: true }
+                );
+                if (cap && io) {
+                    io.emit('captain-disconnected', { captainId: String(cap._id) });
+                }
             } catch (err) {
                 console.error('Socket disconnect cleanup error:', err.message);
             }

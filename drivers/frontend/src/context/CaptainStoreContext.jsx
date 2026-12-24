@@ -26,6 +26,12 @@ export function CaptainStoreProvider({ children }) {
 
   const socketRef = useRef(null);
   const watchIdRef = useRef(null);
+  const captainStatusRef = useRef(null);
+  const startWatchGpsRef = useRef(null);
+
+  useEffect(() => {
+    captainStatusRef.current = captain?.status || null;
+  }, [captain?.status]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -115,6 +121,9 @@ export function CaptainStoreProvider({ children }) {
 
     s.on('connect', () => {
       s.emit('join', { userId: captain._id, userType: 'captain' });
+      if (captainStatusRef.current === 'active') {
+        startWatchGpsRef.current?.(false);
+      }
     });
 
     s.on('new-ride', (ride) => {
@@ -292,38 +301,55 @@ export function CaptainStoreProvider({ children }) {
   );
 
   // Real device GPS streaming via navigator.geolocation.watchPosition -> Socket.IO!
+  const startWatchGps = useCallback(
+    (showToast = false) => {
+      if (!captain?._id || !socketRef.current || !navigator.geolocation) return;
+      if (watchIdRef.current != null) return;
+
+      setIsStreamingGps(true);
+      if (showToast) toast('Broadcasting live device GPS…', 'transit');
+
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        (position) => {
+          const { latitude, longitude, heading } = position.coords;
+          setLivePos({ ltd: latitude, lng: longitude });
+          socketRef.current?.emit('update-location-captain', {
+            userId: captain._id,
+            location: { ltd: latitude, lng: longitude },
+            heading: Number.isFinite(heading) ? Math.round(heading) : null,
+          });
+        },
+        (err) => {
+          stopGpsStream();
+          if (showToast) toast(`GPS unavailable: ${err.message}`, 'danger');
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 5000 }
+      );
+    },
+    [captain?._id, stopGpsStream, toast]
+  );
+
   const toggleStreamGps = useCallback(() => {
-    if (!captain?._id || !socketRef.current) return;
     if (isStreamingGps) {
       stopGpsStream();
       toast('Live GPS broadcasting paused', 'neutral');
       return;
     }
-    if (!navigator.geolocation) {
-      toast('Geolocation is not supported by this browser', 'danger');
-      return;
+    startWatchGps(true);
+  }, [isStreamingGps, stopGpsStream, startWatchGps, toast]);
+
+  // Auto-start real watchPosition whenever captain is Online (just like Realtime Device Tracker)
+  useEffect(() => {
+    startWatchGpsRef.current = startWatchGps;
+  }, [startWatchGps]);
+
+  useEffect(() => {
+    if (captain?.status === 'active' && socketRef.current?.connected) {
+      startWatchGps(false);
+    } else if (captain?.status !== 'active') {
+      stopGpsStream();
     }
-
-    setIsStreamingGps(true);
-    toast('Broadcasting real device GPS to rider…', 'transit');
-
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (position) => {
-        const { latitude, longitude, heading } = position.coords;
-        setLivePos({ ltd: latitude, lng: longitude });
-        socketRef.current?.emit('update-location-captain', {
-          userId: captain._id,
-          location: { ltd: latitude, lng: longitude },
-          heading: Number.isFinite(heading) ? Math.round(heading) : null,
-        });
-      },
-      (err) => {
-        stopGpsStream();
-        toast(`GPS unavailable: ${err.message}`, 'danger');
-      },
-      { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
-    );
-  }, [captain?._id, isStreamingGps, stopGpsStream, toast]);
+  }, [captain?.status, captain?._id, startWatchGps, stopGpsStream]);
 
   return (
     <CaptainStoreContext.Provider

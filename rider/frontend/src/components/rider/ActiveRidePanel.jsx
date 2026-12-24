@@ -66,7 +66,7 @@ export default function ActiveRidePanel({
             {isArriving
               ? remainingMin === 0
                 ? 'Pulling up now'
-                : remainingMin > 0
+                : remainingMin != null && remainingMin > 0
                 ? `Arriving in ${remainingMin} min`
                 : 'En route to pickup'
               : isArrived
@@ -75,12 +75,17 @@ export default function ActiveRidePanel({
               ? 'Trip completed'
               : `${remainingMin} min to drop-off`}
           </h2>
-          {remainingKm != null && (isArriving || isOngoing) && (
+          {liveCaptainLocation?.offline && (isArriving || isOngoing) ? (
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-signal mt-0.5">
+              <Radio className="w-3 h-3" />
+              <span>Captain GPS offline · waiting to reconnect</span>
+            </div>
+          ) : remainingKm != null && (isArriving || isOngoing) ? (
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-transit mt-0.5 tabular-nums">
               <Radio className="w-3 h-3 animate-pulse" />
               <span>LIVE GPS · {remainingKm.toFixed(2)} km away</span>
             </div>
-          )}
+          ) : null}
         </div>
 
         {(isArriving || isArrived) && activeRide.otp && (
@@ -158,17 +163,16 @@ export default function ActiveRidePanel({
           )}
         </button>
 
-        <a
-          href="tel:112"
-          onClick={(e) => {
-            e.preventDefault();
-            toast('Masked calling is enabled after telephony gateway configuration', 'neutral');
-          }}
+        <button
+          type="button"
+          onClick={() =>
+            toast('Masked calling is enabled after telephony gateway configuration', 'neutral')
+          }
           className="py-2.5 px-2 rounded-xl rf-btn-secondary flex flex-col items-center gap-1 text-[11px] font-semibold"
         >
           <Phone className="w-4 h-4" />
           <span>Call</span>
-        </a>
+        </button>
 
         <button
           type="button"
@@ -182,7 +186,7 @@ export default function ActiveRidePanel({
         <button
           type="button"
           onClick={onOpenSafety}
-          className="py-2.5 px-2 rounded-xl bg-danger-light text-danger border border-danger-border hover:opacity-90 flex flex-col items-center gap-1 text-[11px] font-bold transition-opacity"
+          className="py-2.5 px-2 rounded-xl bg-danger-light text-danger border border-danger-border dark:bg-[#2A1515] dark:text-[#FCA5A5] dark:border-[#5C2424] hover:opacity-90 flex flex-col items-center gap-1 text-[11px] font-bold transition-opacity"
         >
           <ShieldAlert className="w-4 h-4" />
           <span>SOS</span>
