@@ -5,7 +5,8 @@ const captainService = require('../services/captain.service');
 const rideService = require('../services/ride.service');
 const blacklistTokenModel = require('../models/blacklistToken.model');
 const { extractToken } = require('../middlewares/auth.middleware');
-const { sendMessageToSocketId } = require('../socket');
+const { sendMessageToSocketId, syncCaptainVehicleRoom } = require('../socket');
+const { expandVehicleTypes } = require('../utils/vehicleTypes');
 
 const COOKIE_OPTS = {
     httpOnly: true,
@@ -109,6 +110,7 @@ module.exports.updateCaptainProfile = async (req, res, next) => {
             }
         }
         await captain.save();
+        syncCaptainVehicleRoom(captain._id, captain.vehicle?.vehicleType);
         return res.status(200).json({ captain: captain.toSafeJSON() });
     } catch (err) {
         return next(err);
@@ -131,14 +133,13 @@ module.exports.updateCaptainStatus = async (req, res, next) => {
 
 module.exports.getPendingRides = async (req, res, next) => {
     try {
-        const matchType = req.query.all === 'true' ? null : req.captain.vehicle?.vehicleType;
-        const query = { status: 'pending' };
-        if (matchType && matchType !== 'car') {
-            query.vehicleType = { $in: [matchType, 'go', 'car'] };
-        }
-        // Return matching first, or all pending if caller asks with ?all=true
+        const matchingTypes = expandVehicleTypes(req.captain.vehicle?.vehicleType);
+        const query = {
+            status: 'pending',
+            vehicleType: { $in: matchingTypes },
+        };
         const rides = await rideModel
-            .find(req.query.all === 'true' ? { status: 'pending' } : query)
+            .find(query)
             .sort({ createdAt: -1 })
             .limit(20)
             .populate('user');
@@ -360,6 +361,7 @@ module.exports.updateDocuments = async (req, res, next) => {
         doc.status = 'verified';
         doc.updatedAt = new Date();
         await captain.save();
+        syncCaptainVehicleRoom(captain._id, captain.vehicle?.vehicleType);
         return res.status(200).json({ captain: captain.toSafeJSON() });
     } catch (err) {
         return next(err);

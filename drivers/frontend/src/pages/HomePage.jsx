@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Radio,
   Square,
@@ -12,10 +12,15 @@ import {
   ShieldCheck,
   RefreshCw,
   Phone,
+  XCircle,
+  ChevronUp,
+  ChevronDown,
 } from 'lucide-react';
 import CaptainLayout from '../components/CaptainLayout';
 import CaptainMap from '../components/CaptainMap';
 import CallModal from '../components/CallModal';
+import CancelRideModal from '../components/CancelRideModal';
+import RateRiderModal from '../components/RateRiderModal';
 import { useCaptainStore } from '../context/CaptainStoreContext';
 import { formatINR } from '../services/api';
 
@@ -33,6 +38,8 @@ export default function HomePage() {
     markArrived,
     startRide,
     endRide,
+    reviewTarget,
+    setReviewTarget,
     sendMessage,
     startCall,
     toggleStreamGps,
@@ -41,10 +48,25 @@ export default function HomePage() {
 
   const [otpInput, setOtpInput] = useState('');
   const [showChat, setShowChat] = useState(false);
+  const [showCancel, setShowCancel] = useState(false);
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [chatText, setChatText] = useState('');
   const [starting, setStarting] = useState(false);
 
   const isOnline = captain?.status === 'active';
+
+  // Auto-minimize rider details when ride is accepted or trip starts so driver has full map view
+  useEffect(() => {
+    if (!activeRide?._id) {
+      setDetailsExpanded(false);
+      return;
+    }
+    if (activeRide.status === 'accepted' || activeRide.status === 'ongoing') {
+      setDetailsExpanded(false);
+    } else if (activeRide.status === 'arrived') {
+      setDetailsExpanded(true);
+    }
+  }, [activeRide?._id, activeRide?.status]);
 
   const handleStart = async (e) => {
     e.preventDefault();
@@ -71,7 +93,116 @@ export default function HomePage() {
       {/* Left Floating Dispatch Workbench */}
       <div className="fixed inset-x-0 bottom-0 z-[520] lg:inset-x-auto lg:bottom-auto lg:left-6 lg:top-20 lg:w-[410px] pointer-events-none">
         <div className="pointer-events-auto rf-panel shadow-sheet rounded-t-[26px] lg:rounded-2xl max-h-[82vh] lg:max-h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden">
+          {activeRide && !detailsExpanded ? (
+            /* MINIMIZED ACTIVE RIDE BAR — keeps map wide open after accepting */
+            <div className="px-4 pt-2 pb-4 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setDetailsExpanded(true)}
+                className="w-full flex flex-col items-center justify-center gap-0.5 py-0.5 text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                aria-label="Expand rider details"
+              >
+                <span className="w-10 h-1 rounded-full bg-[var(--line-strong)]" />
+                <span className="text-[10px] font-semibold inline-flex items-center gap-0.5">
+                  Show rider details <ChevronUp className="w-3 h-3" />
+                </span>
+              </button>
+
+              <div className="flex items-center justify-between gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setDetailsExpanded(true)}
+                  className="flex items-center gap-2.5 min-w-0 text-left flex-1"
+                >
+                  <div className="w-9 h-9 rounded-full bg-[var(--ink)] text-[var(--bg)] font-bold text-[12px] flex items-center justify-center shrink-0">
+                    {(activeRide.user?.fullname?.firstname?.[0] || 'R').toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.05em] text-transit">
+                      <span className="w-1.5 h-1.5 rounded-full bg-transit animate-pulse" />
+                      {activeRide.status === 'accepted'
+                        ? 'Heading to pickup'
+                        : activeRide.status === 'arrived'
+                        ? 'Waiting for PIN'
+                        : 'Trip in progress'}
+                    </div>
+                    <div className="text-[14px] font-extrabold truncate tabular-nums">
+                      {activeRide.user?.fullname?.firstname || 'Rider'} · {formatINR(activeRide.fare)}
+                    </div>
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={startCall}
+                    aria-label="Call rider"
+                    className="w-9 h-9 rounded-xl rf-btn-secondary flex items-center justify-center"
+                  >
+                    <Phone className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowChat(true)}
+                    aria-label="Chat with rider"
+                    className="relative w-9 h-9 rounded-xl rf-btn-secondary flex items-center justify-center"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    {chatMessages.length > 0 && (
+                      <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-transit" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDetailsExpanded(true)}
+                    aria-label="Expand details"
+                    className="w-9 h-9 rounded-xl rf-btn-secondary flex items-center justify-center"
+                  >
+                    <ChevronUp className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {activeRide.status === 'accepted' && (
+                <button
+                  type="button"
+                  onClick={markArrived}
+                  className="rf-btn-primary w-full py-2.5 rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <Navigation className="w-3.5 h-3.5" /> Mark Arrived at Pickup
+                </button>
+              )}
+              {activeRide.status === 'arrived' && (
+                <button
+                  type="button"
+                  onClick={() => setDetailsExpanded(true)}
+                  className="w-full py-2.5 rounded-xl bg-transit text-white text-[13px] font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" /> Enter Rider Start PIN
+                </button>
+              )}
+              {activeRide.status === 'ongoing' && (
+                <button
+                  type="button"
+                  onClick={endRide}
+                  className="rf-btn-primary w-full py-2.5 rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Complete Trip · {formatINR(activeRide.fare)}
+                </button>
+              )}
+            </div>
+          ) : (
           <div className="p-5 overflow-y-auto space-y-4">
+            {activeRide && (
+              <button
+                type="button"
+                onClick={() => setDetailsExpanded(false)}
+                className="w-full -mt-2 mb-1 py-1 flex items-center justify-center gap-1 text-[11px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                aria-label="Minimize rider details to view map"
+              >
+                <ChevronDown className="w-3.5 h-3.5" /> Minimize to view map
+              </button>
+            )}
             {/* Captain Header & Live Earnings Strip */}
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -232,6 +363,14 @@ export default function HomePage() {
                     <CheckCircle2 className="w-4 h-4" /> Complete Trip · Collect {formatINR(activeRide.fare)}
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowCancel(true)}
+                  className="w-full py-2.5 rounded-xl rf-btn-secondary text-[12.5px] font-bold text-danger hover:bg-danger-light hover:border-danger-border dark:hover:bg-[#2A1515] dark:hover:border-[#5C2424] inline-flex items-center justify-center gap-1.5"
+                >
+                  <XCircle className="w-3.5 h-3.5" /> Cancel Ride / Report Rude Behavior
+                </button>
               </div>
             ) : (
               /* PENDING DISPATCH QUEUE */
@@ -265,9 +404,11 @@ export default function HomePage() {
                   </div>
                 ) : pendingRides.length === 0 ? (
                   <div className="p-6 rounded-xl border border-dashed rf-divider text-center space-y-1.5">
-                    <div className="text-[13.5px] font-bold">Scanning for nearby rides…</div>
+                    <div className="text-[13.5px] font-bold">
+                      Scanning for {(captain?.vehicle?.vehicleType || 'matching').toUpperCase()} rides…
+                    </div>
                     <p className="text-[12px] text-[var(--ink-muted)]">
-                      Waiting for live ride requests from riders in your area.
+                      Only ride requests matching your registered vehicle will appear here.
                     </p>
                   </div>
                 ) : (
@@ -331,6 +472,7 @@ export default function HomePage() {
               </div>
             )}
           </div>
+          )}
         </div>
       </div>
 
@@ -394,6 +536,8 @@ export default function HomePage() {
         </div>
       )}
       <CallModal />
+      {showCancel && <CancelRideModal onClose={() => setShowCancel(false)} />}
+      {reviewTarget && <RateRiderModal ride={reviewTarget} onClose={() => setReviewTarget(null)} />}
     </CaptainLayout>
   );
 }

@@ -27,11 +27,17 @@ const allowedOrigins = [
     process.env.DRIVER_FRONTEND_URL,
 ].filter(Boolean);
 
+const LOCAL_LAN_ORIGIN_RE = /^https?:\/\/(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$/;
+
+function isAllowedOrigin(origin) {
+    if (!origin) return true;
+    return allowedOrigins.includes(origin) || LOCAL_LAN_ORIGIN_RE.test(origin);
+}
+
 app.use(
     cors({
         origin: (origin, callback) => {
-            // Allow curl / server-to-server / Postman and configured local dev origins
-            if (!origin || allowedOrigins.includes(origin)) {
+            if (isAllowedOrigin(origin)) {
                 return callback(null, true);
             }
             return callback(new Error(`Origin ${origin} not allowed by CORS`));

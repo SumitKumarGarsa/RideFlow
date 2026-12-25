@@ -4,6 +4,7 @@ const userModel = require('./models/user.model');
 const captainModel = require('./models/captain.model');
 const rideModel = require('./models/ride.model');
 const blacklistTokenModel = require('./models/blacklistToken.model');
+const { canonicalVehicleType } = require('./utils/vehicleTypes');
 
 let io;
 
@@ -157,20 +158,29 @@ async function broadcastCaptainLocation({
     return payload;
 }
 
+const LOCAL_LAN_ORIGIN_RE = /^https?:\/\/(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$/;
+
 function initializeSocket(server) {
     if (io) return io;
+    const allowedOrigins = [
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+        'http://localhost:5174',
+        'http://127.0.0.1:5174',
+        'http://localhost:4173',
+        'http://localhost:4174',
+        process.env.FRONTEND_URL,
+        process.env.DRIVER_FRONTEND_URL,
+    ].filter(Boolean);
+
     io = socketIo(server, {
         cors: {
-            origin: [
-                'http://localhost:5173',
-                'http://127.0.0.1:5173',
-                'http://localhost:5174',
-                'http://127.0.0.1:5174',
-                'http://localhost:4173',
-                'http://localhost:4174',
-                process.env.FRONTEND_URL,
-                process.env.DRIVER_FRONTEND_URL,
-            ].filter(Boolean),
+            origin: (origin, callback) => {
+                if (!origin || allowedOrigins.includes(origin) || LOCAL_LAN_ORIGIN_RE.test(origin)) {
+                    return callback(null, true);
+                }
+                return callback(new Error(`Origin ${origin} not allowed by Socket CORS`));
+            },
             methods: ['GET', 'POST', 'PATCH'],
             credentials: true,
         },
@@ -211,11 +221,17 @@ function initializeSocket(server) {
             if (authRole === 'user') {
                 await userModel.findByIdAndUpdate(authId, { socketId: socket.id });
             } else {
-                await captainModel.findByIdAndUpdate(authId, {
-                    socketId: socket.id,
-                    status: 'active',
-                });
+                const cap = await captainModel.findByIdAndUpdate(
+                    authId,
+                    { socketId: socket.id, status: 'active' },
+                    { new: true }
+                );
                 socket.join('captains-online');
+                for (const room of socket.rooms) {
+                    if (room.startsWith('captains-type:')) socket.leave(room);
+                }
+                const vType = canonicalVehicleType(cap?.vehicle?.vehicleType);
+                if (vType) socket.join(`captains-type:${vType}`);
             }
         };
 
@@ -326,6 +342,21 @@ function initializeSocket(server) {
             }
         });
 
+        socket.on('call:recording-state', async ({ rideId, recording } = {}) => {
+            try {
+                const peer = await resolveCallPeer(rideId, socket);
+                if (peer.error) return;
+                io.to(peer.targetSocketId).emit('call:recording-state', {
+                    rideId,
+                    recording: Boolean(recording),
+                    fromRole: peer.fromRole,
+                    fromName: peer.fromName,
+                });
+            } catch {
+                // ignore
+            }
+        });
+
         socket.on('disconnect', async () => {
             try {
                 if (authRole === 'user') {
@@ -359,10 +390,32 @@ const broadcastToCaptains = (event, data) => {
     io.to('captains-online').emit(event, data);
 };
 
+const broadcastToCaptainsOfType = (vehicleType, event, data) => {
+    if (!io || !event) return;
+    const vType = canonicalVehicleType(vehicleType);
+    if (!vType) return;
+    io.to(`captains-type:${vType}`).emit(event, data);
+};
+
+const syncCaptainVehicleRoom = (captainId, vehicleType) => {
+    if (!io || !captainId) return;
+    const vType = canonicalVehicleType(vehicleType);
+    for (const [, s] of io.sockets.sockets) {
+        if (s.authUser?.role === 'captain' && s.authUser.id === String(captainId)) {
+            for (const room of s.rooms) {
+                if (room.startsWith('captains-type:')) s.leave(room);
+            }
+            if (vType) s.join(`captains-type:${vType}`);
+        }
+    }
+};
+
 module.exports = {
     initializeSocket,
     sendMessageToSocketId,
     broadcastToCaptains,
+    broadcastToCaptainsOfType,
+    syncCaptainVehicleRoom,
     broadcastCaptainLocation,
     computeBearing,
     computeDistanceKm,

@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import { Eye, EyeOff, ArrowRight, CheckCircle2 } from 'lucide-react';
 import BrandMark from '../components/rider/BrandMark';
 import { useRiderStore } from '../context/RiderStoreContext';
-import { riderApi, setStoredRiderToken, DRIVER_APP_URL } from '../services/api';
+import { riderApi, setStoredRiderToken, API_BASE_URL, DRIVER_APP_URL } from '../services/api';
 
 export default function UserLogin() {
   const { hydrateAfterAuth, toast } = useRiderStore();
@@ -19,19 +19,24 @@ export default function UserLogin() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!email.includes('@') || password.length < 6) {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail.includes('@') || password.length < 6) {
       setError('Enter a valid email and password (min 6 characters).');
       return;
     }
     setLoading(true);
     try {
-      const res = await riderApi.login({ email: email.trim(), password });
+      const res = await riderApi.login({ email: cleanEmail, password });
       setStoredRiderToken(res.data.token);
       await hydrateAfterAuth(res.data.user);
       toast('Signed in to RideFlow', 'transit');
       navigate('/home');
     } catch (err) {
-      setError(err.response?.data?.message || 'Invalid email or password.');
+      if (!err.response) {
+        setError(`Cannot reach server (${API_BASE_URL}). Check Wi-Fi & port 4000 firewall access.`);
+      } else {
+        setError(err.response?.data?.message || 'Invalid email or password.');
+      }
     } finally {
       setLoading(false);
     }
@@ -78,6 +83,10 @@ export default function UserLogin() {
                 name="email"
                 type="email"
                 required
+                autoComplete="email"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
@@ -94,6 +103,7 @@ export default function UserLogin() {
                   name="password"
                   type={showPassword ? 'text' : 'password'}
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"

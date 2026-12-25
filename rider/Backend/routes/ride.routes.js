@@ -100,4 +100,20 @@ router.post(
     rideController.endRide
 );
 
+router.post(
+    '/captain-cancel',
+    authMiddleware.authCaptain,
+    body('rideId').isMongoId().withMessage('Invalid ride id'),
+    body('reason').isString().isLength({ min: 2, max: 200 }).withMessage('Cancel reason required'),
+    rideController.captainCancelRide
+);
+
+router.post(
+    '/rate-rider',
+    authMiddleware.authCaptain,
+    body('rideId').isMongoId().withMessage('Invalid ride id'),
+    body('rating').isInt({ min: 1, max: 5 }).withMessage('Rating must be 1–5'),
+    rideController.rateRider
+);
+
 module.exports = router;

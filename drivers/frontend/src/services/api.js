@@ -1,7 +1,18 @@
 import axios from 'axios';
 
-export const API_BASE_URL = import.meta.env.VITE_BASE_URL || 'http://localhost:4000';
-export const RIDER_APP_URL = import.meta.env.VITE_RIDER_APP_URL || 'http://127.0.0.1:5173';
+function resolveHostUrl(envUrl, fallbackPort) {
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    const isLan = host && host !== 'localhost' && host !== '127.0.0.1';
+    if (isLan && (!envUrl || /localhost|127\.0\.0\.1/.test(envUrl))) {
+      return `${window.location.protocol}//${host}:${fallbackPort}`;
+    }
+  }
+  return envUrl || `http://localhost:${fallbackPort}`;
+}
+
+export const API_BASE_URL = resolveHostUrl(import.meta.env.VITE_BASE_URL, 4000);
+export const RIDER_APP_URL = resolveHostUrl(import.meta.env.VITE_RIDER_APP_URL, 5173);
 export const CAPTAIN_TOKEN_KEY = 'rideflow_captain_token';
 
 export const apiClient = axios.create({
@@ -31,7 +42,7 @@ export const captainApi = {
   updateProfile: (payload) => apiClient.patch('/captains/profile', payload),
   updateDocuments: (key, number) => apiClient.patch('/captains/documents', { key, number }),
   setStatus: (status) => apiClient.patch('/captains/status', { status }),
-  getPendingRides: (all = true) => apiClient.get(`/captains/pending-rides?all=${all}`),
+  getPendingRides: () => apiClient.get('/captains/pending-rides'),
   getActiveRide: () => apiClient.get('/captains/active-ride'),
   getHistory: () => apiClient.get('/captains/history'),
   getEarnings: () => apiClient.get('/captains/earnings'),
@@ -42,6 +53,8 @@ export const captainApi = {
   markArrived: (rideId) => apiClient.post('/rides/arrived', { rideId }),
   startRide: (rideId, otp) => apiClient.post('/rides/start-ride', { rideId, otp }),
   endRide: (rideId) => apiClient.post('/rides/end-ride', { rideId }),
+  cancelRide: (rideId, payload) => apiClient.post('/rides/captain-cancel', { rideId, ...payload }),
+  rateRider: (payload) => apiClient.post('/rides/rate-rider', payload),
   getRoute: (from, to) =>
     apiClient.get('/maps/route', {
       params: { fromLat: from[0], fromLng: from[1], toLat: to[0], toLng: to[1] },

@@ -332,6 +332,50 @@ test('auth, security, wallet, paylater, and full non-auto-completing ride lifecy
     const doublePayout = await req('POST', '/captains/payout', { token: cap1Token });
     assert.equal(doublePayout.status, 400, 'zero balance payout must be rejected');
 
+    // 18c. Captain reviews passenger (updates ride + rider average rating in MongoDB) & captain-cancel with behavior flag
+    const wrongCapRate = await req('POST', '/rides/rate-rider', {
+        token: cap2Token,
+        body: { rideId, rating: 1, review: 'Unauthorized review' },
+    });
+    assert.equal(wrongCapRate.status, 404, 'unassigned captain cannot review passenger');
+
+    const capRate = await req('POST', '/rides/rate-rider', {
+        token: cap1Token,
+        body: { rideId, rating: 4, review: 'Polite passenger, slightly late', tags: ['Polite & respectful', 'Late arrival'] },
+    });
+    assert.equal(capRate.status, 200);
+    assert.equal(capRate.data.ride.riderRating, 4);
+    assert.equal(capRate.data.updatedRiderRating, 4);
+
+    const riderAfterRate = await req('GET', '/users/profile', { token: riderToken });
+    assert.equal(riderAfterRate.data.user.rating, 4, 'rider average rating must persist on user document');
+
+    const rudeRide = await req('POST', '/rides/create', {
+        token: riderToken,
+        body: {
+            pickup: 'Connaught Place',
+            destination: 'India Gate',
+            category: 'daily',
+            vehicleType: 'go',
+            distanceKm: 3.1,
+            paymentMethod: 'upi',
+        },
+    });
+    await req('POST', '/rides/confirm', { token: cap1Token, body: { rideId: rudeRide.data._id } });
+    const capCancel = await req('POST', '/rides/captain-cancel', {
+        token: cap1Token,
+        body: {
+            rideId: rudeRide.data._id,
+            reason: 'Passenger was rude / abusive',
+            review: 'Shouted at pickup gate',
+            reportedBehavior: true,
+        },
+    });
+    assert.equal(capCancel.status, 200);
+    assert.equal(capCancel.data.ride.status, 'cancelled');
+    assert.equal(capCancel.data.ride.cancelledBy, 'captain');
+    assert.equal(capCancel.data.ride.reportedBehavior, true);
+
     // 19. Logout revokes token
     const logout = await req('GET', '/users/logout', { token: riderToken });
     assert.equal(logout.status, 200);
@@ -390,6 +434,34 @@ test('JWT-authenticated Socket.IO broadcasts GPS, rejects unauth sockets, relays
     });
     assert.match(unauthErr, /Unauthorized/i);
 
+    const regMotoCap = await req('POST', '/captains/register', {
+        body: {
+            fullname: { firstname: 'Moto', lastname: 'Rider' },
+            email: 'moto.only@rideflow.in',
+            password: 'password123',
+            vehicle: { model: 'Splendor', color: 'Black', plate: 'DL05MT5555', capacity: 1, vehicleType: 'moto' },
+        },
+    });
+    const motoSocket = ioClient(baseUrl, { transports: ['websocket'], auth: { token: regMotoCap.data.token } });
+    const goPreviewSocket = ioClient(baseUrl, { transports: ['websocket'], auth: { token: regCap.data.token } });
+    await Promise.all([
+        new Promise((resolve) => motoSocket.on('connect', resolve)),
+        new Promise((resolve) => goPreviewSocket.on('connect', resolve)),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    let motoGotCarRide = false;
+    motoSocket.on('new-ride', () => {
+        motoGotCarRide = true;
+    });
+    const goNotifiedPromise = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Expected GO captain to receive new-ride')), 3000);
+        goPreviewSocket.once('new-ride', (payload) => {
+            clearTimeout(timeout);
+            resolve(payload);
+        });
+    });
+
     const rideRes = await req('POST', '/rides/create', {
         token: regRider.data.token,
         body: {
@@ -404,6 +476,22 @@ test('JWT-authenticated Socket.IO broadcasts GPS, rejects unauth sockets, relays
         },
     });
     const rideId = rideRes.data._id;
+
+    const goNotified = await goNotifiedPromise;
+    assert.equal(String(goNotified._id), String(rideId));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(motoGotCarRide, false, 'moto captain must NOT receive car (go) ride notification');
+
+    const motoPending = await req('GET', '/captains/pending-rides?all=true', { token: regMotoCap.data.token });
+    assert.equal(motoPending.status, 200);
+    assert.equal(motoPending.data.rides.length, 0, 'moto captain must NOT see pending go rides even with ?all=true');
+
+    const motoAcceptWrong = await req('POST', '/rides/confirm', { token: regMotoCap.data.token, body: { rideId } });
+    assert.equal(motoAcceptWrong.status, 403, 'moto captain must be blocked from accepting a car (go) ride');
+
+    motoSocket.disconnect();
+    goPreviewSocket.disconnect();
+
     await req('POST', '/rides/confirm', { token: regCap.data.token, body: { rideId } });
 
     const riderSocket = ioClient(baseUrl, { transports: ['websocket'], auth: { token: regRider.data.token } });
@@ -476,6 +564,18 @@ test('JWT-authenticated Socket.IO broadcasts GPS, rejects unauth sockets, relays
     capSocket.emit('call:answer', { rideId, sdp: { type: 'answer', sdp: 'v=0' } });
     const answered = await answeredPromise;
     assert.equal(answered.fromRole, 'captain');
+
+    const recPromise = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for call:recording-state')), 3000);
+        capSocket.once('call:recording-state', (payload) => {
+            clearTimeout(timeout);
+            resolve(payload);
+        });
+    });
+    riderSocket.emit('call:recording-state', { rideId, recording: true });
+    const recEvt = await recPromise;
+    assert.equal(recEvt.recording, true);
+    assert.equal(recEvt.fromRole, 'rider');
 
     const endedPromise = new Promise((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Timed out waiting for call:ended')), 3000);

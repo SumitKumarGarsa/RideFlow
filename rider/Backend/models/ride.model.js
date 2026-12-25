@@ -94,8 +94,13 @@ const rideSchema = new mongoose.Schema(
             default: 'pending',
         },
         cancelReason: { type: String, default: null },
+        cancelledBy: { type: String, enum: ['rider', 'captain', null], default: null },
+        reportedBehavior: { type: Boolean, default: false },
         rating: { type: Number, min: 1, max: 5, default: null },
         tags: { type: [String], default: [] },
+        riderRating: { type: Number, min: 1, max: 5, default: null },
+        riderReview: { type: String, default: '' },
+        riderTags: { type: [String], default: [] },
         chatMessages: { type: [chatMessageSchema], default: [] },
         sosAlerts: {
             type: [

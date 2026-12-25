@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
@@ -72,6 +72,17 @@ export default function VehicleSelectPanel() {
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [showPayments, setShowPayments] = useState(false);
   const [showPrefs, setShowPrefs] = useState(false);
+  const drawerEndRef = useRef(null);
+
+  useEffect(() => {
+    if (showPayments || showPromo || showPrefs || showBreakdown) {
+      const t = setTimeout(() => {
+        drawerEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 120);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [showPayments, showPromo, showPrefs, showBreakdown]);
 
   const selectedPayment =
     paymentMethods.find((p) => p.id === selectedPaymentId) || paymentMethods[0];
@@ -93,9 +104,9 @@ export default function VehicleSelectPanel() {
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
-      <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 flex flex-col gap-3.5 pb-3">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5 flex flex-col gap-3.5 pb-3" style={{ WebkitOverflowScrolling: 'touch' }}>
       {/* Top Route Pill + Back */}
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2.5 shrink-0">
         <button
           type="button"
           onClick={() => setBookingStage('search')}
@@ -126,7 +137,7 @@ export default function VehicleSelectPanel() {
       </div>
 
       {/* Category Header */}
-      <div className="flex items-center justify-between px-1">
+      <div className="flex items-center justify-between px-1 shrink-0">
         <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
           Choose a ride · Guaranteed fare
         </span>
@@ -134,7 +145,7 @@ export default function VehicleSelectPanel() {
       </div>
 
       {/* Vehicle Fleet List */}
-      <div className="flex flex-col gap-1.5 max-h-[340px] overflow-y-auto pr-0.5">
+      <div className="flex flex-col gap-1.5 max-h-[280px] sm:max-h-[320px] overflow-y-auto overscroll-contain pr-0.5 shrink-0">
         {fleetQuotes.map((v) => {
           const isSelected = v.id === selectedQuote?.id;
           return (
@@ -206,7 +217,7 @@ export default function VehicleSelectPanel() {
         onClick={() =>
           setPreferences((prev) => ({ ...prev, rideInsurance: !prev.rideInsurance }))
         }
-        className={`w-full px-3 py-2.5 rounded-xl border flex items-center justify-between text-left transition-colors ${
+        className={`w-full px-3 py-2.5 rounded-xl border flex items-center justify-between text-left transition-colors shrink-0 ${
           preferences.rideInsurance
             ? 'bg-transit-light/70 border-transit-border'
             : 'bg-[var(--bg-stone)] rf-divider'
@@ -239,7 +250,7 @@ export default function VehicleSelectPanel() {
       </button>
 
       {/* Pickup Landmark Note Chips */}
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-1.5 shrink-0">
         {NOTE_CHIPS.map((chip) => {
           const active = rideNote === chip;
           return (
@@ -260,7 +271,7 @@ export default function VehicleSelectPanel() {
       </div>
 
       {/* Utility Row: Payment | Promo | Prefs | Breakdown */}
-      <div className="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
+      <div className="flex items-center justify-between gap-2 pt-0.5 flex-wrap shrink-0">
         <button
           type="button"
           onClick={() => {
@@ -337,9 +348,9 @@ export default function VehicleSelectPanel() {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
+            className="overflow-hidden shrink-0"
           >
-            <div className="p-2 rounded-xl bg-[var(--bg-stone)] border rf-divider flex flex-col gap-1">
+            <div className="p-2 rounded-xl bg-[var(--bg-stone)] border rf-divider flex flex-col gap-1 max-h-60 overflow-y-auto overscroll-contain">
               {paymentMethods.map((pm) => {
                 const Icon = PAYMENT_ICON[pm.type] || Wallet;
                 const active = pm.id === selectedPaymentId;
@@ -381,7 +392,7 @@ export default function VehicleSelectPanel() {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
+            className="overflow-hidden shrink-0"
           >
             <div className="p-3 rounded-xl bg-[var(--bg-stone)] border rf-divider flex flex-col gap-2">
               <div className="flex gap-2">
@@ -444,7 +455,7 @@ export default function VehicleSelectPanel() {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
+            className="overflow-hidden shrink-0"
           >
             <div className="p-3 rounded-xl bg-[var(--bg-stone)] border rf-divider grid grid-cols-2 gap-2">
               {[
@@ -481,7 +492,7 @@ export default function VehicleSelectPanel() {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
+            className="overflow-hidden shrink-0"
           >
             <div className="p-3 rounded-xl bg-[var(--bg-stone)] border rf-divider text-[12px] space-y-1.5 tabular-nums">
               <div className="flex items-center justify-between font-bold text-[var(--ink)] pb-1 border-b rf-divider">
@@ -548,6 +559,7 @@ export default function VehicleSelectPanel() {
           </motion.div>
         )}
       </AnimatePresence>
+      <div ref={drawerEndRef} />
       </div>
 
       {/* Non-overlapping Fixed Footer CTA (always cleanly separated below scroll area) */}

@@ -1,7 +1,18 @@
 import axios from 'axios';
 
-export const API_BASE_URL = import.meta.env.VITE_BASE_URL || 'http://localhost:4000';
-export const DRIVER_APP_URL = import.meta.env.VITE_DRIVER_APP_URL || 'http://127.0.0.1:5174';
+function resolveHostUrl(envUrl, fallbackPort) {
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    const isLan = host && host !== 'localhost' && host !== '127.0.0.1';
+    if (isLan && (!envUrl || /localhost|127\.0\.0\.1/.test(envUrl))) {
+      return `${window.location.protocol}//${host}:${fallbackPort}`;
+    }
+  }
+  return envUrl || `http://localhost:${fallbackPort}`;
+}
+
+export const API_BASE_URL = resolveHostUrl(import.meta.env.VITE_BASE_URL, 4000);
+export const DRIVER_APP_URL = resolveHostUrl(import.meta.env.VITE_DRIVER_APP_URL, 5174);
 export const RIDER_TOKEN_KEY = 'rideflow_rider_token';
 
 export const apiClient = axios.create({

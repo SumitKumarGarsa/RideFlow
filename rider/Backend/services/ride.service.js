@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const rideModel = require('../models/ride.model');
 const userModel = require('../models/user.model');
 const mapService = require('./maps.service');
+const { isVehicleMatch } = require('../utils/vehicleTypes');
 
 const VEHICLE_RATES = {
     moto: { base: 18, perKm: 6.5, perMin: 1.0, min: 25, speed: 28, co2: 0.03 },
@@ -230,6 +231,25 @@ async function confirmRide({ rideId, captain }) {
         throw new Error('Ride id and captain are required');
     }
 
+    const pending = await rideModel.findById(rideId).select('status vehicleType');
+    if (!pending) {
+        const err = new Error('Ride not found');
+        err.statusCode = 404;
+        throw err;
+    }
+    if (pending.status !== 'pending') {
+        const err = new Error('Ride not available or already accepted');
+        err.statusCode = 409;
+        throw err;
+    }
+    if (!isVehicleMatch(captain.vehicle?.vehicleType, pending.vehicleType)) {
+        const err = new Error(
+            `This ride is for ${pending.vehicleType}, not your registered vehicle (${captain.vehicle?.vehicleType || 'unknown'})`
+        );
+        err.statusCode = 403;
+        throw err;
+    }
+
     // Atomic transition: only a pending ride can be accepted
     const ride = await rideModel
         .findOneAndUpdate(
@@ -380,7 +400,7 @@ async function cancelRide({ rideId, userId, reason = 'Cancelled by rider' }) {
     const ride = await rideModel
         .findOneAndUpdate(
             query,
-            { status: 'cancelled', cancelReason: reason, fare: 0 },
+            { status: 'cancelled', cancelReason: reason, cancelledBy: 'rider', fare: 0 },
             { new: true }
         )
         .populate('captain');
@@ -391,6 +411,69 @@ async function cancelRide({ rideId, userId, reason = 'Cancelled by rider' }) {
         throw err;
     }
     return ride;
+}
+
+async function captainCancelRide({ rideId, captain, reason = 'Cancelled by captain', review = '', reportedBehavior = false }) {
+    const ride = await rideModel
+        .findOneAndUpdate(
+            {
+                _id: rideId,
+                captain: captain._id,
+                status: { $in: ['accepted', 'arrived', 'ongoing'] },
+            },
+            {
+                status: 'cancelled',
+                cancelledBy: 'captain',
+                cancelReason: String(reason).trim().slice(0, 200) || 'Cancelled by captain',
+                riderReview: String(review || '').trim().slice(0, 400),
+                reportedBehavior: Boolean(reportedBehavior),
+                fare: 0,
+            },
+            { new: true }
+        )
+        .populate('user')
+        .populate('captain');
+
+    if (!ride) {
+        const err = new Error('No active assigned ride found to cancel');
+        err.statusCode = 404;
+        throw err;
+    }
+    return ride;
+}
+
+async function recomputeUserAverageRating(userId) {
+    const agg = await rideModel.aggregate([
+        { $match: { user: userId, riderRating: { $ne: null } } },
+        { $group: { _id: '$user', avg: { $avg: '$riderRating' } } },
+    ]);
+    if (agg.length && Number.isFinite(agg[0].avg)) {
+        const avg = Number(agg[0].avg.toFixed(2));
+        await userModel.findByIdAndUpdate(userId, { rating: avg });
+        return avg;
+    }
+    return null;
+}
+
+async function rateRiderByCaptain({ rideId, captain, rating, review = '', tags = [] }) {
+    const ride = await rideModel.findOne({
+        _id: rideId,
+        captain: captain._id,
+        status: { $in: ['completed', 'cancelled'] },
+    });
+    if (!ride) {
+        const err = new Error('Assigned ride not found for review');
+        err.statusCode = 404;
+        throw err;
+    }
+    ride.riderRating = Math.min(5, Math.max(1, Number(rating) || 5));
+    ride.riderReview = String(review || '').trim().slice(0, 400);
+    ride.riderTags = Array.isArray(tags) ? tags.slice(0, 6) : [];
+    await ride.save();
+
+    const updatedRiderRating = await recomputeUserAverageRating(ride.user);
+    const populated = await ride.populate('user');
+    return { ride: populated, updatedRiderRating };
 }
 
 async function rateRide({ rideId, userId, rating, tip = 0, tags = [] }) {
@@ -453,7 +536,9 @@ module.exports = {
     startRide,
     endRide,
     cancelRide,
+    captainCancelRide,
     rateRide,
+    rateRiderByCaptain,
     addChatMessage,
     getActiveRideForUser,
     getHistoryForUser,

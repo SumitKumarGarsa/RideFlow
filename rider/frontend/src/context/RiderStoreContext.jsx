@@ -172,21 +172,172 @@ export function RiderStoreProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const [liveRouteData, setLiveRouteData] = useState({ key: '', path: null, provider: null });
   const [callState, setCallState] = useState(null);
+  const [isRecordingCall, setIsRecordingCall] = useState(false);
+  const [recordingElapsed, setRecordingElapsed] = useState(0);
+  const [lastCallRecording, setLastCallRecording] = useState(null);
   const socketRef = useRef(null);
   const activeRideCaptainIdRef = useRef(null);
   const activeRideIdRef = useRef(null);
   const pcRef = useRef(null);
   const localStreamRef = useRef(null);
+  const remoteStreamRef = useRef(null);
   const remoteAudioRef = useRef(null);
   const pendingOfferRef = useRef(null);
   const pendingIceRef = useRef([]);
+  const mediaRecorderRef = useRef(null);
+  const recordingChunksRef = useRef([]);
+  const audioCtxRef = useRef(null);
+  const recordingStartedAtRef = useRef(0);
+  const recordingTimerRef = useRef(null);
+  const lastRecordingUrlRef = useRef(null);
+
+  const toast = useCallback((message, tone = 'neutral') => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3400);
+  }, []);
+
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
   useEffect(() => {
     activeRideCaptainIdRef.current = activeRide?.captain?.id || null;
     activeRideIdRef.current = activeRide?._id || null;
   }, [activeRide?.captain?.id, activeRide?._id]);
 
+  const stopCallRecording = useCallback(() => {
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        // ignore if already stopped
+      }
+    } else if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    setIsRecordingCall(false);
+  }, []);
+
+  const clearCallRecording = useCallback(() => {
+    if (lastRecordingUrlRef.current) {
+      URL.revokeObjectURL(lastRecordingUrlRef.current);
+      lastRecordingUrlRef.current = null;
+    }
+    setLastCallRecording(null);
+  }, []);
+
+  const startCallRecording = useCallback(() => {
+    if (isRecordingCall) {
+      stopCallRecording();
+      return;
+    }
+    const localStream = localStreamRef.current;
+    const remoteStream = remoteStreamRef.current;
+    if (!localStream && !remoteStream) {
+      toast('No active call audio to record', 'danger');
+      return;
+    }
+    if (typeof MediaRecorder === 'undefined') {
+      toast('Audio recording is not supported in this browser', 'danger');
+      return;
+    }
+
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const destination = ctx.createMediaStreamDestination();
+      if (localStream && localStream.getAudioTracks().length) {
+        ctx.createMediaStreamSource(localStream).connect(destination);
+      }
+      if (remoteStream && remoteStream.getAudioTracks().length) {
+        ctx.createMediaStreamSource(remoteStream).connect(destination);
+      }
+      audioCtxRef.current = ctx;
+
+      const candidates = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg;codecs=opus',
+        'audio/mp4',
+      ];
+      const mimeType = candidates.find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
+      const recorder = mimeType
+        ? new MediaRecorder(destination.stream, { mimeType })
+        : new MediaRecorder(destination.stream);
+
+      recordingChunksRef.current = [];
+      recordingStartedAtRef.current = Date.now();
+      const currentRideId = activeRideIdRef.current;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          recordingChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const finalType = recorder.mimeType || mimeType || 'audio/webm';
+        const ext = finalType.includes('ogg') ? 'ogg' : finalType.includes('mp4') ? 'm4a' : 'webm';
+        const blob = new Blob(recordingChunksRef.current, { type: finalType });
+        recordingChunksRef.current = [];
+
+        if (audioCtxRef.current) {
+          audioCtxRef.current.close().catch(() => {});
+          audioCtxRef.current = null;
+        }
+        mediaRecorderRef.current = null;
+
+        if (currentRideId) {
+          socketRef.current?.emit('call:recording-state', { rideId: currentRideId, recording: false });
+        }
+
+        if (blob.size > 0) {
+          if (lastRecordingUrlRef.current) {
+            URL.revokeObjectURL(lastRecordingUrlRef.current);
+          }
+          const url = URL.createObjectURL(blob);
+          lastRecordingUrlRef.current = url;
+          const durationSec = Math.max(1, Math.round((Date.now() - recordingStartedAtRef.current) / 1000));
+          setLastCallRecording({
+            url,
+            filename: `rideflow-call-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`,
+            durationSec,
+            sizeKb: Math.max(1, Math.round(blob.size / 1024)),
+          });
+          toast('Call recording saved', 'transit');
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start(1000);
+      setIsRecordingCall(true);
+      setRecordingElapsed(0);
+      recordingTimerRef.current = setInterval(() => {
+        setRecordingElapsed((prev) => prev + 1);
+      }, 1000);
+
+      if (currentRideId) {
+        socketRef.current?.emit('call:recording-state', { rideId: currentRideId, recording: true });
+      }
+      toast('Recording started — captain notified', 'neutral');
+    } catch (err) {
+      if (audioCtxRef.current) {
+        audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+      toast(err.message || 'Could not start call recording', 'danger');
+    }
+  }, [isRecordingCall, stopCallRecording, toast]);
+
   const cleanupMedia = useCallback(() => {
+    stopCallRecording();
     if (pcRef.current) {
       pcRef.current.onicecandidate = null;
       pcRef.current.ontrack = null;
@@ -198,18 +349,38 @@ export function RiderStoreProvider({ children }) {
       localStreamRef.current.getTracks().forEach((tr) => tr.stop());
       localStreamRef.current = null;
     }
+    remoteStreamRef.current = null;
     if (remoteAudioRef.current) {
       remoteAudioRef.current.srcObject = null;
     }
     pendingOfferRef.current = null;
     pendingIceRef.current = [];
-  }, []);
+  }, [stopCallRecording]);
 
   const createPeerConnection = useCallback(async (rideId) => {
-    if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') {
-      throw new Error('Browser does not support microphone/WebRTC calling');
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      const origin = window.location.origin;
+      const err = new Error(
+        `Android/mobile Chrome blocks Microphone & WebRTC on plain HTTP (${origin}). Enable HTTPS or whitelist this URL in chrome://flags/#unsafely-treat-insecure-origin-as-secure.`
+      );
+      err.code = 'INSECURE_CONTEXT';
+      throw err;
     }
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') {
+      throw new Error('This browser does not support WebRTC audio calling.');
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (mediaErr) {
+      if (mediaErr.name === 'NotAllowedError' || mediaErr.name === 'PermissionDeniedError') {
+        throw new Error('Microphone permission denied. Allow microphone access in browser settings.');
+      }
+      if (mediaErr.name === 'NotFoundError') {
+        throw new Error('No microphone detected on this device.');
+      }
+      throw new Error(mediaErr.message || 'Could not access microphone.');
+    }
     localStreamRef.current = stream;
 
     const pc = new RTCPeerConnection({
@@ -226,9 +397,12 @@ export function RiderStoreProvider({ children }) {
     };
 
     pc.ontrack = (event) => {
-      if (remoteAudioRef.current && event.streams?.[0]) {
-        remoteAudioRef.current.srcObject = event.streams[0];
-        remoteAudioRef.current.play?.().catch(() => {});
+      if (event.streams?.[0]) {
+        remoteStreamRef.current = event.streams[0];
+        if (remoteAudioRef.current) {
+          remoteAudioRef.current.srcObject = event.streams[0];
+          remoteAudioRef.current.play?.().catch(() => {});
+        }
       }
     };
 
@@ -259,7 +433,14 @@ export function RiderStoreProvider({ children }) {
       socketRef.current.emit('call:offer', { rideId, sdp: offer });
     } catch (err) {
       cleanupMedia();
-      setCallState({ rideId, peerName, status: 'error', muted: false, error: err.message || 'Microphone access denied' });
+      setCallState({
+        rideId,
+        peerName,
+        status: 'error',
+        muted: false,
+        error: err.message || 'Microphone access denied',
+        errorCode: err.code || null,
+      });
     }
   }, [activeRide, createPeerConnection, cleanupMedia, toast]);
 
@@ -279,7 +460,16 @@ export function RiderStoreProvider({ children }) {
       setCallState((prev) => (prev ? { ...prev, status: 'connected' } : prev));
     } catch (err) {
       cleanupMedia();
-      setCallState((prev) => (prev ? { ...prev, status: 'error', error: err.message || 'Could not answer call' } : null));
+      setCallState((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: 'error',
+              error: err.message || 'Could not answer call',
+              errorCode: err.code || null,
+            }
+          : null
+      );
     }
   }, [createPeerConnection, cleanupMedia]);
 
@@ -318,16 +508,6 @@ export function RiderStoreProvider({ children }) {
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
-  }, []);
-
-  const toast = useCallback((message, tone = 'neutral') => {
-    const id = `${Date.now()}-${Math.random()}`;
-    setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
-    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3400);
-  }, []);
-
-  const dismissToast = useCallback((id) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
   const applyServerUser = useCallback((u) => {
@@ -481,6 +661,11 @@ export function RiderStoreProvider({ children }) {
       toast('Call ended', 'neutral');
     });
 
+    s.on('call:recording-state', ({ recording }) => {
+      setCallState((prev) => (prev ? { ...prev, peerRecording: Boolean(recording) } : prev));
+      if (recording) toast('Captain started recording this call', 'neutral');
+    });
+
     s.on('call:error', ({ message }) => {
       cleanupMedia();
       setCallState((prev) => (prev ? { ...prev, status: 'error', error: message || 'Peer offline' } : null));
@@ -512,11 +697,16 @@ export function RiderStoreProvider({ children }) {
       toast('You have arrived at your destination', 'transit');
     });
 
-    s.on('ride-cancelled', () => {
+    s.on('ride-cancelled', ({ reason, cancelledBy } = {}) => {
       setActiveRide(null);
       setLiveCaptainLocation(null);
       setBookingStage('search');
-      toast('Ride was cancelled', 'danger');
+      toast(
+        cancelledBy === 'captain'
+          ? `Captain cancelled: ${reason || 'Unavailable'}`
+          : 'Ride was cancelled',
+        'danger'
+      );
     });
 
     s.on('ride-message', ({ msg }) => {
@@ -1099,6 +1289,12 @@ export function RiderStoreProvider({ children }) {
     rejectCall,
     hangupCall,
     toggleCallMute,
+    isRecordingCall,
+    recordingElapsed,
+    lastCallRecording,
+    startCallRecording,
+    stopCallRecording,
+    clearCallRecording,
     remoteAudioRef,
     routeProvider: liveRouteData.provider,
     triggerSosAlert,

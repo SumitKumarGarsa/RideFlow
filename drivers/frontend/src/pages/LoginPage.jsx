@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, ShieldCheck, Eye, EyeOff } from 'lucide-react';
 import { useCaptainStore } from '../context/CaptainStoreContext';
-import { RIDER_APP_URL } from '../services/api';
+import { API_BASE_URL, RIDER_APP_URL } from '../services/api';
 
 export default function LoginPage() {
   const { login } = useCaptainStore();
@@ -19,10 +19,14 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      await login(email.trim(), password);
+      await login(email.trim().toLowerCase(), password);
       navigate('/home');
     } catch (err) {
-      setError(err.response?.data?.message || 'Invalid email or password');
+      if (!err.response) {
+        setError(`Cannot reach server (${API_BASE_URL}). Check Wi-Fi & port 4000 firewall access.`);
+      } else {
+        setError(err.response?.data?.message || 'Invalid email or password');
+      }
     } finally {
       setLoading(false);
     }
@@ -71,6 +75,10 @@ export default function LoginPage() {
                 name="email"
                 type="email"
                 required
+                autoComplete="email"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="captain@example.com"
@@ -87,6 +95,7 @@ export default function LoginPage() {
                   name="password"
                   type={showPassword ? 'text' : 'password'}
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"

@@ -1,7 +1,8 @@
 const { validationResult } = require('express-validator');
 const rideService = require('../services/ride.service');
 const mapService = require('../services/maps.service');
-const { sendMessageToSocketId, broadcastToCaptains } = require('../socket');
+const { sendMessageToSocketId, broadcastToCaptainsOfType } = require('../socket');
+const { isVehicleMatch } = require('../utils/vehicleTypes');
 const rideModel = require('../models/ride.model');
 const captainModel = require('../models/captain.model');
 
@@ -32,16 +33,16 @@ module.exports.createRide = async (req, res, next) => {
                 const rideWithUser = await rideModel.findById(ride._id).populate('user');
                 const captainPayload = sanitizeRideForCaptain(rideWithUser);
 
-                // Push instantly to all online captains in the dispatch room
-                broadcastToCaptains('new-ride', captainPayload);
+                // Push strictly to online captains whose registered vehicle matches this ride type
+                broadcastToCaptainsOfType(ride.vehicleType, 'new-ride', captainPayload);
 
-                // Also notify geo-matched captains individually if not already in room
+                // Also notify geo-matched captains individually only if their vehicle type matches
                 const coords = ride.pickupPlace?.coords?.length === 2
                     ? { ltd: ride.pickupPlace.coords[0], lng: ride.pickupPlace.coords[1] }
                     : await mapService.getAddressCoordinate(ride.pickup);
                 const captainsInRadius = await mapService.getCaptainsInTheRadius(coords.ltd, coords.lng, 12);
                 captainsInRadius.forEach((captain) => {
-                    if (captain.socketId) {
+                    if (captain.socketId && isVehicleMatch(captain.vehicle?.vehicleType, ride.vehicleType)) {
                         sendMessageToSocketId(captain.socketId, {
                             event: 'new-ride',
                             data: captainPayload,
@@ -105,8 +106,11 @@ module.exports.confirmRide = async (req, res, next) => {
             data: ride,
         });
 
-        // Remove this ride from every other online captain's pending queue immediately
-        broadcastToCaptains('ride-taken', { rideId: String(ride._id), captainId: String(req.captain._id) });
+        // Remove this ride from every matching captain's pending queue immediately
+        broadcastToCaptainsOfType(ride.vehicleType, 'ride-taken', {
+            rideId: String(ride._id),
+            captainId: String(req.captain._id),
+        });
 
         return res.status(200).json(sanitizeRideForCaptain(ride));
     } catch (err) {
@@ -194,10 +198,59 @@ module.exports.cancelRide = async (req, res, next) => {
         if (ride.captain?.socketId) {
             sendMessageToSocketId(ride.captain.socketId, {
                 event: 'ride-cancelled',
-                data: { rideId: ride._id, reason: ride.cancelReason },
+                data: { rideId: ride._id, reason: ride.cancelReason, cancelledBy: 'rider' },
             });
         }
         return res.status(200).json({ ride });
+    } catch (err) {
+        return next(err);
+    }
+};
+
+module.exports.captainCancelRide = async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
+    }
+    try {
+        const ride = await rideService.captainCancelRide({
+            rideId: req.body.rideId,
+            captain: req.captain,
+            reason: req.body.reason,
+            review: req.body.review,
+            reportedBehavior: req.body.reportedBehavior,
+        });
+
+        if (ride.user?.socketId) {
+            sendMessageToSocketId(ride.user.socketId, {
+                event: 'ride-cancelled',
+                data: {
+                    rideId: ride._id,
+                    reason: ride.cancelReason,
+                    cancelledBy: 'captain',
+                },
+            });
+        }
+        return res.status(200).json({ ride });
+    } catch (err) {
+        return next(err);
+    }
+};
+
+module.exports.rateRider = async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
+    }
+    try {
+        const result = await rideService.rateRiderByCaptain({
+            rideId: req.body.rideId,
+            captain: req.captain,
+            rating: req.body.rating,
+            review: req.body.review,
+            tags: req.body.tags,
+        });
+        return res.status(200).json(result);
     } catch (err) {
         return next(err);
     }
