@@ -170,12 +170,144 @@ export function RiderStoreProvider({ children }) {
   const [pinMode, setPinMode] = useState(null);
 
   const [toasts, setToasts] = useState([]);
+  const [liveRouteData, setLiveRouteData] = useState({ key: '', path: null, provider: null });
+  const [callState, setCallState] = useState(null);
   const socketRef = useRef(null);
   const activeRideCaptainIdRef = useRef(null);
+  const activeRideIdRef = useRef(null);
+  const pcRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const remoteAudioRef = useRef(null);
+  const pendingOfferRef = useRef(null);
+  const pendingIceRef = useRef([]);
 
   useEffect(() => {
     activeRideCaptainIdRef.current = activeRide?.captain?.id || null;
-  }, [activeRide?.captain?.id]);
+    activeRideIdRef.current = activeRide?._id || null;
+  }, [activeRide?.captain?.id, activeRide?._id]);
+
+  const cleanupMedia = useCallback(() => {
+    if (pcRef.current) {
+      pcRef.current.onicecandidate = null;
+      pcRef.current.ontrack = null;
+      pcRef.current.onconnectionstatechange = null;
+      pcRef.current.close();
+      pcRef.current = null;
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      localStreamRef.current = null;
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = null;
+    }
+    pendingOfferRef.current = null;
+    pendingIceRef.current = [];
+  }, []);
+
+  const createPeerConnection = useCallback(async (rideId) => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') {
+      throw new Error('Browser does not support microphone/WebRTC calling');
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    localStreamRef.current = stream;
+
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    });
+    pcRef.current = pc;
+
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate && socketRef.current) {
+        socketRef.current.emit('call:ice-candidate', { rideId, candidate: event.candidate });
+      }
+    };
+
+    pc.ontrack = (event) => {
+      if (remoteAudioRef.current && event.streams?.[0]) {
+        remoteAudioRef.current.srcObject = event.streams[0];
+        remoteAudioRef.current.play?.().catch(() => {});
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') {
+        setCallState((prev) => (prev ? { ...prev, status: 'connected' } : prev));
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        cleanupMedia();
+        setCallState(null);
+      }
+    };
+
+    return pc;
+  }, [cleanupMedia]);
+
+  const startCall = useCallback(async () => {
+    if (!activeRide?._id || !socketRef.current?.connected) {
+      toast('Connect to live ride before calling', 'danger');
+      return;
+    }
+    const rideId = activeRide._id;
+    const peerName = activeRide.captain?.name || 'Captain';
+    setCallState({ rideId, peerName, status: 'calling', muted: false, error: null });
+    try {
+      const pc = await createPeerConnection(rideId);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socketRef.current.emit('call:offer', { rideId, sdp: offer });
+    } catch (err) {
+      cleanupMedia();
+      setCallState({ rideId, peerName, status: 'error', muted: false, error: err.message || 'Microphone access denied' });
+    }
+  }, [activeRide, createPeerConnection, cleanupMedia, toast]);
+
+  const answerCall = useCallback(async () => {
+    const incoming = pendingOfferRef.current;
+    if (!incoming?.rideId || !incoming?.sdp) return;
+    try {
+      const pc = await createPeerConnection(incoming.rideId);
+      await pc.setRemoteDescription(new RTCSessionDescription(incoming.sdp));
+      for (const cand of pendingIceRef.current) {
+        await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+      }
+      pendingIceRef.current = [];
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      socketRef.current?.emit('call:answer', { rideId: incoming.rideId, sdp: answer });
+      setCallState((prev) => (prev ? { ...prev, status: 'connected' } : prev));
+    } catch (err) {
+      cleanupMedia();
+      setCallState((prev) => (prev ? { ...prev, status: 'error', error: err.message || 'Could not answer call' } : null));
+    }
+  }, [createPeerConnection, cleanupMedia]);
+
+  const rejectCall = useCallback(() => {
+    if (callState?.rideId) {
+      socketRef.current?.emit('call:reject', { rideId: callState.rideId, reason: 'Declined' });
+    }
+    cleanupMedia();
+    setCallState(null);
+  }, [callState?.rideId, cleanupMedia]);
+
+  const hangupCall = useCallback(() => {
+    if (callState?.rideId && callState.status !== 'error') {
+      socketRef.current?.emit('call:hangup', { rideId: callState.rideId });
+    }
+    cleanupMedia();
+    setCallState(null);
+  }, [callState?.rideId, callState?.status, cleanupMedia]);
+
+  const toggleCallMute = useCallback(() => {
+    const tracks = localStreamRef.current?.getAudioTracks?.() || [];
+    if (!tracks.length) return;
+    const nextMuted = tracks[0].enabled;
+    tracks.forEach((tr) => {
+      tr.enabled = !nextMuted;
+    });
+    setCallState((prev) => (prev ? { ...prev, muted: nextMuted } : prev));
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -289,11 +421,69 @@ export function RiderStoreProvider({ children }) {
   useEffect(() => {
     if (!backendConnected || !rider?.id) return undefined;
 
-    const s = io(API_BASE_URL, { withCredentials: true, transports: ['websocket', 'polling'] });
+    const token = getStoredRiderToken();
+    if (!token) return undefined;
+
+    const s = io(API_BASE_URL, {
+      auth: { token },
+      withCredentials: true,
+      transports: ['websocket', 'polling'],
+    });
     socketRef.current = s;
 
     s.on('connect', () => {
-      s.emit('join', { userId: rider.id, userType: 'user' });
+      s.emit('join');
+    });
+
+    s.on('connect_error', (err) => {
+      console.warn('Rider socket auth/connect warning:', err.message);
+    });
+
+    s.on('call:incoming', ({ rideId, sdp, fromName }) => {
+      pendingOfferRef.current = { rideId, sdp };
+      pendingIceRef.current = [];
+      setCallState({ rideId, peerName: fromName || 'Captain', status: 'incoming', muted: false, error: null });
+    });
+
+    s.on('call:answered', async ({ sdp }) => {
+      try {
+        if (pcRef.current && sdp) {
+          await pcRef.current.setRemoteDescription(new RTCSessionDescription(sdp));
+          for (const cand of pendingIceRef.current) {
+            await pcRef.current.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          }
+          pendingIceRef.current = [];
+          setCallState((prev) => (prev ? { ...prev, status: 'connected' } : prev));
+        }
+      } catch (err) {
+        toast(`Call setup error: ${err.message}`, 'danger');
+      }
+    });
+
+    s.on('call:ice-candidate', async ({ candidate }) => {
+      if (!candidate) return;
+      if (pcRef.current?.remoteDescription) {
+        await pcRef.current.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+      } else {
+        pendingIceRef.current.push(candidate);
+      }
+    });
+
+    s.on('call:rejected', ({ reason }) => {
+      cleanupMedia();
+      setCallState(null);
+      toast(`Call declined: ${reason || 'Unavailable'}`, 'neutral');
+    });
+
+    s.on('call:ended', () => {
+      cleanupMedia();
+      setCallState(null);
+      toast('Call ended', 'neutral');
+    });
+
+    s.on('call:error', ({ message }) => {
+      cleanupMedia();
+      setCallState((prev) => (prev ? { ...prev, status: 'error', error: message || 'Peer offline' } : null));
     });
 
     s.on('ride-confirmed', (rideDoc) => {
@@ -368,10 +558,11 @@ export function RiderStoreProvider({ children }) {
 
     return () => {
       clearInterval(capPoll);
+      cleanupMedia();
       s.disconnect();
       socketRef.current = null;
     };
-  }, [backendConnected, rider?.id, applyServerUser, toast]);
+  }, [backendConnected, rider?.id, applyServerUser, cleanupMedia, toast]);
 
   const effectiveDestination = useMemo(() => {
     if (rideCategory === 'rental') {
@@ -407,10 +598,50 @@ export function RiderStoreProvider({ children }) {
     return computeRouteMetrics(pickup, destination, stops);
   }, [rideCategory, rentalPackageId, outstationDest, outstationTripType, pickup, destination, stops]);
 
-  const routePath = useMemo(
+  const fallbackRoutePath = useMemo(
     () => (routeInfo.waypoints.length >= 2 ? buildSmoothRoute(routeInfo.waypoints) : []),
     [routeInfo.waypoints]
   );
+
+  // Fetch real road-hugging driving geometry via /maps/route (Google Directions or free OSRM)
+  useEffect(() => {
+    if (
+      !backendConnected ||
+      !getStoredRiderToken() ||
+      rideCategory === 'rental' ||
+      routeInfo.waypoints.length < 2
+    ) {
+      return undefined;
+    }
+    const start = routeInfo.waypoints[0];
+    const end = routeInfo.waypoints[routeInfo.waypoints.length - 1];
+    const key = `${start[0].toFixed(4)},${start[1].toFixed(4)}->${end[0].toFixed(4)},${end[1].toFixed(4)}`;
+    let cancelled = false;
+    riderApi
+      .getRoute(start, end)
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.data?.path) && res.data.path.length >= 2) {
+          setLiveRouteData({ key, path: res.data.path, provider: res.data.provider });
+        }
+      })
+      .catch(() => {
+        // Keep curved fallback route seamlessly
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [backendConnected, rideCategory, routeInfo.waypoints]);
+
+  const routePath = useMemo(() => {
+    if (routeInfo.waypoints.length < 2) return [];
+    const start = routeInfo.waypoints[0];
+    const end = routeInfo.waypoints[routeInfo.waypoints.length - 1];
+    const key = `${start[0].toFixed(4)},${start[1].toFixed(4)}->${end[0].toFixed(4)},${end[1].toFixed(4)}`;
+    if (liveRouteData.key === key && liveRouteData.path?.length >= 2) {
+      return liveRouteData.path;
+    }
+    return fallbackRoutePath;
+  }, [routeInfo.waypoints, liveRouteData, fallbackRoutePath]);
 
   const fleetQuotes = useMemo(() => {
     if (rideCategory === 'rental') return calculateRentalQuotes(rentalPackageId);
@@ -862,6 +1093,14 @@ export function RiderStoreProvider({ children }) {
     activeRide,
     chatMessages,
     sendChatMessage,
+    callState,
+    startCall,
+    answerCall,
+    rejectCall,
+    hangupCall,
+    toggleCallMute,
+    remoteAudioRef,
+    routeProvider: liveRouteData.provider,
     triggerSosAlert,
     submitSupportTicket,
     confirmSelectionAndProceed,

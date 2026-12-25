@@ -11,9 +11,11 @@ import {
   Navigation,
   ShieldCheck,
   RefreshCw,
+  Phone,
 } from 'lucide-react';
 import CaptainLayout from '../components/CaptainLayout';
 import CaptainMap from '../components/CaptainMap';
+import CallModal from '../components/CallModal';
 import { useCaptainStore } from '../context/CaptainStoreContext';
 import { formatINR } from '../services/api';
 
@@ -32,6 +34,7 @@ export default function HomePage() {
     startRide,
     endRide,
     sendMessage,
+    startCall,
     toggleStreamGps,
     refreshData,
   } = useCaptainStore();
@@ -144,13 +147,13 @@ export default function HomePage() {
                   )}
                 </div>
 
-                {/* Real-Time GPS Emitter + Chat */}
-                <div className="grid grid-cols-2 gap-2">
+                {/* Real-Time GPS Emitter + WebRTC Call + Chat */}
+                <div className={`grid gap-2 ${activeRide.status === 'arrived' ? 'grid-cols-2' : 'grid-cols-3'}`}>
                   {(activeRide.status === 'accepted' || activeRide.status === 'ongoing') && (
                     <button
                       type="button"
                       onClick={toggleStreamGps}
-                      className={`py-2.5 px-3 rounded-xl text-[12px] font-bold border inline-flex items-center justify-center gap-1.5 transition-colors ${
+                      className={`py-2.5 px-2 rounded-xl text-[11.5px] font-bold border inline-flex items-center justify-center gap-1 transition-colors ${
                         isStreamingGps
                           ? 'bg-danger-light text-danger border-danger-border'
                           : 'bg-transit-light text-transit border-transit-border'
@@ -162,20 +165,25 @@ export default function HomePage() {
                         </>
                       ) : (
                         <>
-                          <Radio className="w-3.5 h-3.5" /> Stream Live GPS
+                          <Radio className="w-3.5 h-3.5" /> Live GPS
                         </>
                       )}
                     </button>
                   )}
                   <button
                     type="button"
+                    onClick={startCall}
+                    className="py-2.5 px-2 rounded-xl rf-btn-secondary text-[11.5px] font-bold inline-flex items-center justify-center gap-1"
+                  >
+                    <Phone className="w-3.5 h-3.5" /> Call
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setShowChat((v) => !v)}
-                    className={`py-2.5 px-3 rounded-xl rf-btn-secondary text-[12px] font-bold inline-flex items-center justify-center gap-1.5 ${
-                      activeRide.status === 'arrived' ? 'col-span-2' : ''
-                    }`}
+                    className="py-2.5 px-2 rounded-xl rf-btn-secondary text-[11.5px] font-bold inline-flex items-center justify-center gap-1"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
-                    Chat Rider ({chatMessages.length})
+                    Chat ({chatMessages.length})
                   </button>
                 </div>
 
@@ -385,6 +393,7 @@ export default function HomePage() {
           </div>
         </div>
       )}
+      <CallModal />
     </CaptainLayout>
   );
 }

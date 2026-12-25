@@ -1,8 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Crosshair, Plus, Minus } from 'lucide-react';
 import { useCaptainStore } from '../context/CaptainStoreContext';
-import { buildSmoothRoute } from '../services/api';
+import { buildSmoothRoute, captainApi } from '../services/api';
 
 const OSM_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
@@ -26,8 +26,33 @@ export default function CaptainMap() {
   const mapRef = useRef(null);
   const routeLayerRef = useRef(null);
   const captainMarkerRef = useRef(null);
+  const [liveRoute, setLiveRoute] = useState({ rideId: null, path: null });
 
   const center = livePos || { ltd: 28.6315, lng: 77.2167 };
+
+  useEffect(() => {
+    if (!activeRide || activeRide.category === 'rental') return undefined;
+    const pCoords =
+      activeRide.pickupPlace?.coords?.length === 2
+        ? activeRide.pickupPlace.coords
+        : [28.6315, 77.2167];
+    const dCoords =
+      activeRide.destinationPlace?.coords?.length === 2
+        ? activeRide.destinationPlace.coords
+        : [28.6129, 77.2295];
+    let cancelled = false;
+    captainApi
+      .getRoute(pCoords, dCoords)
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.data?.path) && res.data.path.length >= 2) {
+          setLiveRoute({ rideId: activeRide._id, path: res.data.path });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRide]);
 
   useEffect(() => {
     if (!elRef.current || mapRef.current) return;
@@ -91,7 +116,10 @@ export default function CaptainMap() {
           }),
         }).addTo(layer);
 
-        const tripLine = buildSmoothRoute(pCoords, dCoords);
+        const tripLine =
+          liveRoute.rideId === activeRide._id && liveRoute.path?.length >= 2
+            ? liveRoute.path
+            : buildSmoothRoute(pCoords, dCoords);
         L.polyline(tripLine, {
           color: isDark ? '#F5F5F2' : '#111111',
           weight: 4,
@@ -127,7 +155,7 @@ export default function CaptainMap() {
       captainMarkerRef.current.setLatLng([livePos.ltd, livePos.lng]);
       captainMarkerRef.current.setIcon(icon);
     }
-  }, [livePos?.ltd, livePos?.lng, activeRide, isDark]);
+  }, [livePos?.ltd, livePos?.lng, activeRide, liveRoute, isDark]);
 
   return (
     <div className="relative w-full h-full">

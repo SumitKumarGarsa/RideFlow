@@ -13,6 +13,7 @@ import SafetyModal from '../components/rider/SafetyModal';
 import ShareTripModal from '../components/rider/ShareTripModal';
 import SplitFareModal from '../components/rider/SplitFareModal';
 import CancelRideModal from '../components/rider/CancelRideModal';
+import CallModal from '../components/rider/CallModal';
 import { useRiderStore } from '../context/RiderStoreContext';
 
 export default function Home() {
@@ -124,6 +125,7 @@ export default function Home() {
         {showSplit && <SplitFareModal key="split-modal" onClose={() => setShowSplit(false)} />}
         {showCancel && <CancelRideModal key="cancel-modal" onClose={() => setShowCancel(false)} />}
       </AnimatePresence>
+      <CallModal />
     </RiderLayout>
   );
 }

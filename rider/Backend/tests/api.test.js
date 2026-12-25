@@ -339,10 +339,15 @@ test('auth, security, wallet, paylater, and full non-auto-completing ride lifecy
     assert.equal(revoked.status, 401);
 });
 
-test('real-time Socket.IO broadcasts captain GPS updates with heading & distance and emits captain-disconnected', async () => {
+test('JWT-authenticated Socket.IO broadcasts GPS, rejects unauth sockets, relays WebRTC call signals, and emits captain-disconnected', async () => {
     const { initializeSocket, broadcastCaptainLocation } = require('../socket');
     const ioClient = require('../../frontend/node_modules/socket.io-client');
     initializeSocket(server);
+
+    const cfg = await req('GET', '/maps/config');
+    assert.equal(cfg.status, 200);
+    assert.equal(cfg.data.socketAuth, 'jwt');
+    assert.equal(cfg.data.callingMode, 'webrtc');
 
     const regRider = await req('POST', '/users/register', {
         body: {
@@ -359,8 +364,31 @@ test('real-time Socket.IO broadcasts captain GPS updates with heading & distance
             vehicle: { model: 'Dzire', color: 'White', plate: 'DL09LV9999', capacity: 4, vehicleType: 'go' },
         },
     });
-    const riderId = regRider.data.user._id;
+    const regOutsider = await req('POST', '/users/register', {
+        body: {
+            fullname: { firstname: 'Out', lastname: 'Sider' },
+            email: 'outsider@rideflow.in',
+            password: 'password123',
+        },
+    });
     const capId = regCap.data.captain._id;
+
+    // Driving route endpoint returns real OSRM or graceful curved fallback
+    const routeRes = await req('GET', '/maps/route?fromLat=28.6315&fromLng=77.2167&toLat=28.6129&toLng=77.2295', {
+        token: regRider.data.token,
+    });
+    assert.equal(routeRes.status, 200);
+    assert.ok(Array.isArray(routeRes.data.path) && routeRes.data.path.length >= 2);
+    assert.ok(['google', 'osrm', 'fallback'].includes(routeRes.data.provider));
+
+    // Unauthenticated socket MUST be rejected by JWT handshake middleware
+    const unauthErr = await new Promise((resolve, reject) => {
+        const s = ioClient(baseUrl, { transports: ['websocket'], reconnection: false });
+        const t = setTimeout(() => { s.disconnect(); reject(new Error('Expected unauth socket rejection')); }, 3000);
+        s.once('connect', () => { clearTimeout(t); s.disconnect(); reject(new Error('Unauth socket must not connect')); });
+        s.once('connect_error', (err) => { clearTimeout(t); s.disconnect(); resolve(err.message); });
+    });
+    assert.match(unauthErr, /Unauthorized/i);
 
     const rideRes = await req('POST', '/rides/create', {
         token: regRider.data.token,
@@ -378,16 +406,17 @@ test('real-time Socket.IO broadcasts captain GPS updates with heading & distance
     const rideId = rideRes.data._id;
     await req('POST', '/rides/confirm', { token: regCap.data.token, body: { rideId } });
 
-    const riderSocket = ioClient(baseUrl, { transports: ['websocket'] });
-    const capSocket = ioClient(baseUrl, { transports: ['websocket'] });
+    const riderSocket = ioClient(baseUrl, { transports: ['websocket'], auth: { token: regRider.data.token } });
+    const capSocket = ioClient(baseUrl, { transports: ['websocket'], auth: { token: regCap.data.token } });
+    const outsiderSocket = ioClient(baseUrl, { transports: ['websocket'], auth: { token: regOutsider.data.token } });
     await Promise.all([
         new Promise((resolve) => riderSocket.on('connect', resolve)),
         new Promise((resolve) => capSocket.on('connect', resolve)),
+        new Promise((resolve) => outsiderSocket.on('connect', resolve)),
     ]);
-    riderSocket.emit('join', { userId: riderId, userType: 'user' });
-    capSocket.emit('join', { userId: capId, userType: 'captain' });
     await new Promise((resolve) => setTimeout(resolve, 150));
 
+    // 1. Live GPS relay
     const receivedPromise = new Promise((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Timed out waiting for captain-location-update')), 3000);
         riderSocket.once('captain-location-update', (payload) => {
@@ -412,7 +441,54 @@ test('real-time Socket.IO broadcasts captain GPS updates with heading & distance
     assert.ok(gps.distanceKm > 0);
     assert.ok(typeof gps.heading === 'number');
 
-    // Disconnect captain socket -> rider must receive captain-disconnected
+    // 2. Outsider cannot inject WebRTC call offer into someone else's ride
+    const callErrPromise = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for call:error')), 3000);
+        outsiderSocket.once('call:error', (payload) => {
+            clearTimeout(timeout);
+            resolve(payload);
+        });
+    });
+    outsiderSocket.emit('call:offer', { rideId, sdp: { type: 'offer', sdp: 'fake' } });
+    const callErr = await callErrPromise;
+    assert.match(callErr.message, /Not authorized/i);
+
+    // 3. Real participant WebRTC offer -> answer -> hangup signalling
+    const incomingPromise = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for call:incoming')), 3000);
+        capSocket.once('call:incoming', (payload) => {
+            clearTimeout(timeout);
+            resolve(payload);
+        });
+    });
+    riderSocket.emit('call:offer', { rideId, sdp: { type: 'offer', sdp: 'v=0' } });
+    const incoming = await incomingPromise;
+    assert.equal(incoming.rideId, rideId);
+    assert.equal(incoming.fromRole, 'rider');
+
+    const answeredPromise = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for call:answered')), 3000);
+        riderSocket.once('call:answered', (payload) => {
+            clearTimeout(timeout);
+            resolve(payload);
+        });
+    });
+    capSocket.emit('call:answer', { rideId, sdp: { type: 'answer', sdp: 'v=0' } });
+    const answered = await answeredPromise;
+    assert.equal(answered.fromRole, 'captain');
+
+    const endedPromise = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for call:ended')), 3000);
+        capSocket.once('call:ended', (payload) => {
+            clearTimeout(timeout);
+            resolve(payload);
+        });
+    });
+    riderSocket.emit('call:hangup', { rideId });
+    const ended = await endedPromise;
+    assert.equal(ended.fromRole, 'rider');
+
+    // 4. Disconnect captain socket -> rider receives captain-disconnected
     const disconnectPromise = new Promise((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Timed out waiting for captain-disconnected')), 3000);
         riderSocket.once('captain-disconnected', (payload) => {
@@ -425,4 +501,5 @@ test('real-time Socket.IO broadcasts captain GPS updates with heading & distance
     assert.equal(disconnected.captainId, capId);
 
     riderSocket.disconnect();
+    outsiderSocket.disconnect();
 });

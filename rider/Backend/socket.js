@@ -1,7 +1,9 @@
 const socketIo = require('socket.io');
+const jwt = require('jsonwebtoken');
 const userModel = require('./models/user.model');
 const captainModel = require('./models/captain.model');
 const rideModel = require('./models/ride.model');
+const blacklistTokenModel = require('./models/blacklistToken.model');
 
 let io;
 
@@ -33,6 +35,51 @@ function computeDistanceKm(from, to) {
         Math.cos(toRad(from[0])) * Math.cos(toRad(to[0])) *
         Math.sin(dLng / 2) * Math.sin(dLng / 2);
     return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+function extractSocketToken(socket) {
+    const authToken = socket.handshake.auth?.token;
+    if (authToken && typeof authToken === 'string') {
+        return authToken.replace(/^Bearer\s+/i, '').trim();
+    }
+    const header = socket.handshake.headers?.authorization;
+    if (header && header.startsWith('Bearer ')) {
+        return header.slice(7).trim();
+    }
+    const cookieHeader = socket.handshake.headers?.cookie || '';
+    const match = cookieHeader.match(/(?:^|;\s*)token=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : null;
+}
+
+async function resolveCallPeer(rideId, socket) {
+    if (!rideId || !socket.authUser) {
+        return { error: 'Invalid call request' };
+    }
+    const ride = await rideModel
+        .findById(rideId)
+        .populate('user')
+        .populate('captain');
+    if (!ride) return { error: 'Ride not found' };
+    if (!['accepted', 'arrived', 'ongoing'].includes(ride.status)) {
+        return { error: 'Calling is only available during an active ride' };
+    }
+
+    const userId = String(ride.user?._id || '');
+    const capId = String(ride.captain?._id || '');
+    const callerId = socket.authUser.id;
+    const callerRole = socket.authUser.role;
+
+    if (callerRole === 'user' && callerId === userId) {
+        if (!ride.captain?.socketId) return { error: 'Captain is currently offline' };
+        const fromName = `${ride.user.fullname?.firstname || ''} ${ride.user.fullname?.lastname || ''}`.trim() || 'Rider';
+        return { targetSocketId: ride.captain.socketId, fromRole: 'rider', fromName };
+    }
+    if (callerRole === 'captain' && callerId === capId) {
+        if (!ride.user?.socketId) return { error: 'Rider is currently offline' };
+        const fromName = `${ride.captain.fullname?.firstname || ''} ${ride.captain.fullname?.lastname || ''}`.trim() || 'Captain';
+        return { targetSocketId: ride.user.socketId, fromRole: 'captain', fromName };
+    }
+    return { error: 'Not authorized for this ride call' };
 }
 
 async function broadcastCaptainLocation({
@@ -111,6 +158,7 @@ async function broadcastCaptainLocation({
 }
 
 function initializeSocket(server) {
+    if (io) return io;
     io = socketIo(server, {
         cors: {
             origin: [
@@ -128,22 +176,55 @@ function initializeSocket(server) {
         },
     });
 
-    io.on('connection', (socket) => {
-        console.log(`Client connected: ${socket.id}`);
+    // Strict JWT handshake verification — zero unauthenticated socket hijacking
+    io.use(async (socket, next) => {
+        try {
+            const token = extractSocketToken(socket);
+            if (!token) {
+                return next(new Error('Unauthorized: missing socket token'));
+            }
+            const blacklisted = await blacklistTokenModel.findOne({ token });
+            if (blacklisted) {
+                return next(new Error('Unauthorized: token revoked'));
+            }
+            const decoded = jwt.verify(token, process.env.JWT_SECRET);
+            const role = decoded.role === 'captain' ? 'captain' : 'user';
+            if (role === 'captain') {
+                const cap = await captainModel.findById(decoded._id).select('_id');
+                if (!cap) return next(new Error('Unauthorized: captain not found'));
+            } else {
+                const usr = await userModel.findById(decoded._id).select('_id');
+                if (!usr) return next(new Error('Unauthorized: user not found'));
+            }
+            socket.authUser = { id: String(decoded._id), role };
+            return next();
+        } catch {
+            return next(new Error('Unauthorized: invalid socket token'));
+        }
+    });
 
-        socket.on('join', async (data) => {
+    io.on('connection', async (socket) => {
+        const { id: authId, role: authRole } = socket.authUser;
+        console.log(`Client connected: ${socket.id} (${authRole}:${authId.slice(-5)})`);
+
+        const syncPresence = async () => {
+            if (authRole === 'user') {
+                await userModel.findByIdAndUpdate(authId, { socketId: socket.id });
+            } else {
+                await captainModel.findByIdAndUpdate(authId, {
+                    socketId: socket.id,
+                    status: 'active',
+                });
+                socket.join('captains-online');
+            }
+        };
+
+        syncPresence().catch((err) => console.error('Socket presence error:', err.message));
+
+        // Kept for compatibility, but strictly scoped to verified socket.authUser (cannot spoof userId/role)
+        socket.on('join', async () => {
             try {
-                if (!data || !data.userId || !data.userType) return;
-                const { userId, userType } = data;
-                if (userType === 'user') {
-                    await userModel.findByIdAndUpdate(userId, { socketId: socket.id });
-                } else if (userType === 'captain') {
-                    await captainModel.findByIdAndUpdate(userId, {
-                        socketId: socket.id,
-                        status: 'active',
-                    });
-                    socket.join('captains-online');
-                }
+                await syncPresence();
             } catch (err) {
                 console.error('Socket join error:', err.message);
             }
@@ -151,16 +232,19 @@ function initializeSocket(server) {
 
         socket.on('update-location-captain', async (data) => {
             try {
-                const { userId, location, heading, progress } = data || {};
+                if (authRole !== 'captain') {
+                    return socket.emit('error', { message: 'Only captains can broadcast GPS location' });
+                }
+                const { location, heading, progress } = data || {};
                 const ltd = Number(location?.ltd);
                 const lng = Number(location?.lng);
 
-                if (!userId || !Number.isFinite(ltd) || !Number.isFinite(lng)) {
+                if (!Number.isFinite(ltd) || !Number.isFinite(lng)) {
                     return socket.emit('error', { message: 'Invalid location data' });
                 }
 
                 await broadcastCaptainLocation({
-                    captainId: userId,
+                    captainId: authId,
                     ltd,
                     lng,
                     heading,
@@ -171,16 +255,90 @@ function initializeSocket(server) {
             }
         });
 
+        // Real peer-to-peer WebRTC masked audio call signalling (strictly restricted to ride participants)
+        socket.on('call:offer', async ({ rideId, sdp } = {}) => {
+            try {
+                const peer = await resolveCallPeer(rideId, socket);
+                if (peer.error) return socket.emit('call:error', { rideId, message: peer.error });
+                io.to(peer.targetSocketId).emit('call:incoming', {
+                    rideId,
+                    sdp,
+                    fromRole: peer.fromRole,
+                    fromName: peer.fromName,
+                });
+            } catch (err) {
+                socket.emit('call:error', { rideId, message: err.message });
+            }
+        });
+
+        socket.on('call:answer', async ({ rideId, sdp } = {}) => {
+            try {
+                const peer = await resolveCallPeer(rideId, socket);
+                if (peer.error) return socket.emit('call:error', { rideId, message: peer.error });
+                io.to(peer.targetSocketId).emit('call:answered', {
+                    rideId,
+                    sdp,
+                    fromRole: peer.fromRole,
+                });
+            } catch (err) {
+                socket.emit('call:error', { rideId, message: err.message });
+            }
+        });
+
+        socket.on('call:ice-candidate', async ({ rideId, candidate } = {}) => {
+            try {
+                const peer = await resolveCallPeer(rideId, socket);
+                if (peer.error || !candidate) return;
+                io.to(peer.targetSocketId).emit('call:ice-candidate', {
+                    rideId,
+                    candidate,
+                    fromRole: peer.fromRole,
+                });
+            } catch {
+                // ignore late ICE candidates
+            }
+        });
+
+        socket.on('call:reject', async ({ rideId, reason = 'Declined' } = {}) => {
+            try {
+                const peer = await resolveCallPeer(rideId, socket);
+                if (peer.error) return;
+                io.to(peer.targetSocketId).emit('call:rejected', {
+                    rideId,
+                    reason,
+                    fromRole: peer.fromRole,
+                });
+            } catch {
+                // ignore
+            }
+        });
+
+        socket.on('call:hangup', async ({ rideId } = {}) => {
+            try {
+                const peer = await resolveCallPeer(rideId, socket);
+                if (peer.error) return;
+                io.to(peer.targetSocketId).emit('call:ended', {
+                    rideId,
+                    fromRole: peer.fromRole,
+                });
+            } catch {
+                // ignore
+            }
+        });
+
         socket.on('disconnect', async () => {
             try {
-                await userModel.findOneAndUpdate({ socketId: socket.id }, { socketId: null });
-                const cap = await captainModel.findOneAndUpdate(
-                    { socketId: socket.id },
-                    { socketId: null },
-                    { new: true }
-                );
-                if (cap && io) {
-                    io.emit('captain-disconnected', { captainId: String(cap._id) });
+                if (authRole === 'user') {
+                    await userModel.findOneAndUpdate({ _id: authId, socketId: socket.id }, { socketId: null });
+                } else {
+                    const cap = await captainModel.findOneAndUpdate(
+                        { _id: authId, socketId: socket.id },
+                        { socketId: null },
+                        { new: true }
+                    );
+                    if (cap && io) {
+                        io.emit('captain-disconnected', { captainId: String(cap._id) });
+                    }
                 }
             } catch (err) {
                 console.error('Socket disconnect cleanup error:', err.message);
@@ -188,6 +346,7 @@ function initializeSocket(server) {
             console.log(`Client disconnected: ${socket.id}`);
         });
     });
+    return io;
 }
 
 const sendMessageToSocketId = (socketId, messageObject) => {

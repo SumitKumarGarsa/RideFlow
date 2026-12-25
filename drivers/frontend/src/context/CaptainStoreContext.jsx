@@ -23,11 +23,139 @@ export function CaptainStoreProvider({ children }) {
   const [livePos, setLivePos] = useState(null);
   const [isStreamingGps, setIsStreamingGps] = useState(false);
   const [toasts, setToasts] = useState([]);
+  const [callState, setCallState] = useState(null);
 
   const socketRef = useRef(null);
   const watchIdRef = useRef(null);
   const captainStatusRef = useRef(null);
   const startWatchGpsRef = useRef(null);
+  const pcRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const remoteAudioRef = useRef(null);
+  const pendingOfferRef = useRef(null);
+  const pendingIceRef = useRef([]);
+
+  const cleanupMedia = useCallback(() => {
+    if (pcRef.current) {
+      pcRef.current.onicecandidate = null;
+      pcRef.current.ontrack = null;
+      pcRef.current.onconnectionstatechange = null;
+      pcRef.current.close();
+      pcRef.current = null;
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      localStreamRef.current = null;
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = null;
+    }
+    pendingOfferRef.current = null;
+    pendingIceRef.current = [];
+  }, []);
+
+  const createPeerConnection = useCallback(async (rideId) => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') {
+      throw new Error('Browser does not support microphone/WebRTC calling');
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    localStreamRef.current = stream;
+
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    });
+    pcRef.current = pc;
+
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate && socketRef.current) {
+        socketRef.current.emit('call:ice-candidate', { rideId, candidate: event.candidate });
+      }
+    };
+
+    pc.ontrack = (event) => {
+      if (remoteAudioRef.current && event.streams?.[0]) {
+        remoteAudioRef.current.srcObject = event.streams[0];
+        remoteAudioRef.current.play?.().catch(() => {});
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') {
+        setCallState((prev) => (prev ? { ...prev, status: 'connected' } : prev));
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        cleanupMedia();
+        setCallState(null);
+      }
+    };
+
+    return pc;
+  }, [cleanupMedia]);
+
+  const startCall = useCallback(async () => {
+    if (!activeRide?._id || !socketRef.current?.connected) {
+      return;
+    }
+    const rideId = activeRide._id;
+    const peerName = `${activeRide.user?.fullname?.firstname || ''} ${activeRide.user?.fullname?.lastname || ''}`.trim() || 'Rider';
+    setCallState({ rideId, peerName, status: 'calling', muted: false, error: null });
+    try {
+      const pc = await createPeerConnection(rideId);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socketRef.current.emit('call:offer', { rideId, sdp: offer });
+    } catch (err) {
+      cleanupMedia();
+      setCallState({ rideId, peerName, status: 'error', muted: false, error: err.message || 'Microphone access denied' });
+    }
+  }, [activeRide, createPeerConnection, cleanupMedia]);
+
+  const answerCall = useCallback(async () => {
+    const incoming = pendingOfferRef.current;
+    if (!incoming?.rideId || !incoming?.sdp) return;
+    try {
+      const pc = await createPeerConnection(incoming.rideId);
+      await pc.setRemoteDescription(new RTCSessionDescription(incoming.sdp));
+      for (const cand of pendingIceRef.current) {
+        await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+      }
+      pendingIceRef.current = [];
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      socketRef.current?.emit('call:answer', { rideId: incoming.rideId, sdp: answer });
+      setCallState((prev) => (prev ? { ...prev, status: 'connected' } : prev));
+    } catch (err) {
+      cleanupMedia();
+      setCallState((prev) => (prev ? { ...prev, status: 'error', error: err.message || 'Could not answer call' } : null));
+    }
+  }, [createPeerConnection, cleanupMedia]);
+
+  const rejectCall = useCallback(() => {
+    if (callState?.rideId) {
+      socketRef.current?.emit('call:reject', { rideId: callState.rideId, reason: 'Declined' });
+    }
+    cleanupMedia();
+    setCallState(null);
+  }, [callState?.rideId, cleanupMedia]);
+
+  const hangupCall = useCallback(() => {
+    if (callState?.rideId && callState.status !== 'error') {
+      socketRef.current?.emit('call:hangup', { rideId: callState.rideId });
+    }
+    cleanupMedia();
+    setCallState(null);
+  }, [callState?.rideId, callState?.status, cleanupMedia]);
+
+  const toggleCallMute = useCallback(() => {
+    const tracks = localStreamRef.current?.getAudioTracks?.() || [];
+    if (!tracks.length) return;
+    const nextMuted = tracks[0].enabled;
+    tracks.forEach((tr) => {
+      tr.enabled = !nextMuted;
+    });
+    setCallState((prev) => (prev ? { ...prev, muted: nextMuted } : prev));
+  }, []);
 
   useEffect(() => {
     captainStatusRef.current = captain?.status || null;
@@ -116,14 +244,72 @@ export function CaptainStoreProvider({ children }) {
     if (!captain?._id) return undefined;
     refreshData();
 
-    const s = io(API_BASE_URL, { withCredentials: true, transports: ['websocket', 'polling'] });
+    const token = getCaptainToken();
+    if (!token) return undefined;
+
+    const s = io(API_BASE_URL, {
+      auth: { token },
+      withCredentials: true,
+      transports: ['websocket', 'polling'],
+    });
     socketRef.current = s;
 
     s.on('connect', () => {
-      s.emit('join', { userId: captain._id, userType: 'captain' });
+      s.emit('join');
       if (captainStatusRef.current === 'active') {
         startWatchGpsRef.current?.(false);
       }
+    });
+
+    s.on('connect_error', (err) => {
+      console.warn('Captain socket auth/connect warning:', err.message);
+    });
+
+    s.on('call:incoming', ({ rideId, sdp, fromName }) => {
+      pendingOfferRef.current = { rideId, sdp };
+      pendingIceRef.current = [];
+      setCallState({ rideId, peerName: fromName || 'Rider', status: 'incoming', muted: false, error: null });
+    });
+
+    s.on('call:answered', async ({ sdp }) => {
+      try {
+        if (pcRef.current && sdp) {
+          await pcRef.current.setRemoteDescription(new RTCSessionDescription(sdp));
+          for (const cand of pendingIceRef.current) {
+            await pcRef.current.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          }
+          pendingIceRef.current = [];
+          setCallState((prev) => (prev ? { ...prev, status: 'connected' } : prev));
+        }
+      } catch (err) {
+        toast(`Call setup error: ${err.message}`, 'danger');
+      }
+    });
+
+    s.on('call:ice-candidate', async ({ candidate }) => {
+      if (!candidate) return;
+      if (pcRef.current?.remoteDescription) {
+        await pcRef.current.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+      } else {
+        pendingIceRef.current.push(candidate);
+      }
+    });
+
+    s.on('call:rejected', ({ reason }) => {
+      cleanupMedia();
+      setCallState(null);
+      toast(`Call declined: ${reason || 'Unavailable'}`, 'neutral');
+    });
+
+    s.on('call:ended', () => {
+      cleanupMedia();
+      setCallState(null);
+      toast('Call ended', 'neutral');
+    });
+
+    s.on('call:error', ({ message }) => {
+      cleanupMedia();
+      setCallState((prev) => (prev ? { ...prev, status: 'error', error: message || 'Peer offline' } : null));
     });
 
     s.on('new-ride', (ride) => {
@@ -156,11 +342,12 @@ export function CaptainStoreProvider({ children }) {
 
     return () => {
       clearInterval(pollId);
+      cleanupMedia();
       stopGpsStream();
       s.disconnect();
       socketRef.current = null;
     };
-  }, [captain?._id, refreshData, stopGpsStream, toast]);
+  }, [captain?._id, refreshData, cleanupMedia, stopGpsStream, toast]);
 
   const login = useCallback(
     async (email, password) => {
@@ -398,6 +585,13 @@ export function CaptainStoreProvider({ children }) {
         startRide,
         endRide,
         sendMessage,
+        callState,
+        startCall,
+        answerCall,
+        rejectCall,
+        hangupCall,
+        toggleCallMute,
+        remoteAudioRef,
         requestPayout,
         updateDocument,
         toggleStreamGps,

@@ -34,10 +34,25 @@ export async function checkBackendHealth() {
       ok: res.data?.status === 'ok',
       db: res.data?.database || null,
       mapsApiConfigured: Boolean(res.data?.mapsApiConfigured),
+      mapsProvider: res.data?.mapsProvider || 'osm-osrm',
+      callingMode: res.data?.callingMode || 'webrtc',
+      socketAuth: res.data?.socketAuth || 'jwt',
     };
   } catch {
-    return { ok: false, db: null, mapsApiConfigured: false };
+    return {
+      ok: false,
+      db: null,
+      mapsApiConfigured: false,
+      mapsProvider: 'osm-osrm',
+      callingMode: 'webrtc',
+      socketAuth: 'jwt',
+    };
   }
+}
+
+export function isGoogleMapsConfigured() {
+  const key = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
+  return Boolean(key && !key.includes('your_') && key.length > 10);
 }
 
 export const riderApi = {
@@ -62,4 +77,10 @@ export const riderApi = {
   sendMessage: (rideId, text) => apiClient.post(`/rides/${rideId}/message`, { text }),
   triggerSos: (rideId, note) => apiClient.post(`/rides/${rideId}/sos`, { note }),
   createSupportTicket: (rideId, message) => apiClient.post(`/rides/${rideId}/support`, { message }),
+  getRoute: (from, to) =>
+    apiClient.get('/maps/route', {
+      params: { fromLat: from[0], fromLng: from[1], toLat: to[0], toLng: to[1] },
+      timeout: 5000,
+    }),
+  getProviderConfig: () => axios.get(`${API_BASE_URL}/maps/config`, { timeout: 2500 }),
 };

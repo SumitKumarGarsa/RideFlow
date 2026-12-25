@@ -59,3 +59,29 @@ module.exports.getAutoCompleteSuggestions = async (req, res, next) => {
         res.status(500).json({ message: 'Internal server error' });
     }
 }
+
+module.exports.getRoute = async (req, res) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
+    }
+    try {
+        const { fromLat, fromLng, toLat, toLng } = req.query;
+        const route = await mapService.getDrivingRoute([fromLat, fromLng], [toLat, toLng]);
+        return res.status(200).json(route);
+    } catch (err) {
+        return res.status(400).json({ message: err.message || 'Unable to compute route' });
+    }
+};
+
+module.exports.getProviderConfig = async (req, res) => {
+    const mapsApiConfigured = mapService.isGoogleMapsConfigured();
+    const telephonyConfigured = mapService.isTelephonyConfigured();
+    return res.status(200).json({
+        mapsApiConfigured,
+        mapsProvider: mapsApiConfigured ? 'google-maps' : 'osm-osrm',
+        telephonyConfigured,
+        callingMode: telephonyConfigured ? 'pstn' : 'webrtc',
+        socketAuth: 'jwt',
+    });
+};

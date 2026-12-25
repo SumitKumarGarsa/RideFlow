@@ -71,4 +71,31 @@ module.exports.authCaptain = async (req, res, next) => {
     }
 };
 
+module.exports.authAny = async (req, res, next) => {
+    const token = extractToken(req);
+    if (!token) {
+        return res.status(401).json({ message: 'Unauthorized: missing token' });
+    }
+    try {
+        const isBlacklisted = await blacklistTokenModel.findOne({ token });
+        if (isBlacklisted) {
+            return res.status(401).json({ message: 'Unauthorized: token revoked' });
+        }
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        if (decoded.role === 'captain') {
+            const captain = await captainModel.findById(decoded._id);
+            if (!captain) return res.status(401).json({ message: 'Unauthorized: captain not found' });
+            req.captain = captain;
+        } else {
+            const user = await userModel.findById(decoded._id);
+            if (!user) return res.status(401).json({ message: 'Unauthorized: user not found' });
+            req.user = user;
+        }
+        req.token = token;
+        return next();
+    } catch {
+        return res.status(401).json({ message: 'Unauthorized: invalid token' });
+    }
+};
+
 module.exports.extractToken = extractToken;

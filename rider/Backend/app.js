@@ -9,6 +9,7 @@ const captainRoutes = require('./routes/captain.routes');
 const mapsRoutes = require('./routes/maps.routes');
 const rideRoutes = require('./routes/ride.routes');
 const { getDbMeta } = require('./db/db');
+const { isGoogleMapsConfigured, isTelephonyConfigured } = require('./services/maps.service');
 const userModel = require('./models/user.model');
 const captainModel = require('./models/captain.model');
 const rideModel = require('./models/ride.model');
@@ -58,6 +59,8 @@ app.get('/health', async (req, res) => {
             counts = null;
         }
     }
+    const mapsApiConfigured = isGoogleMapsConfigured();
+    const telephonyConfigured = isTelephonyConfigured();
     res.status(200).json({
         status: 'ok',
         service: 'rideflow-rider-backend',
@@ -67,9 +70,11 @@ app.get('/health', async (req, res) => {
             connected: meta.connected,
             counts,
         },
-        mapsApiConfigured: Boolean(
-            process.env.GOOGLE_MAPS_API && !process.env.GOOGLE_MAPS_API.includes('your_')
-        ),
+        mapsApiConfigured,
+        mapsProvider: mapsApiConfigured ? 'google-maps' : 'osm-osrm',
+        telephonyConfigured,
+        callingMode: telephonyConfigured ? 'pstn' : 'webrtc',
+        socketAuth: 'jwt',
         timestamp: new Date().toISOString(),
     });
 });

@@ -23,7 +23,7 @@ export default function ActiveRidePanel({
   onOpenSplit,
   onOpenCancel,
 }) {
-  const { activeRide, chatMessages, liveCaptainLocation, toast } = useRiderStore();
+  const { activeRide, chatMessages, liveCaptainLocation, startCall, toast } = useRiderStore();
 
   if (!activeRide || activeRide.status === 'pending') return null;
 
@@ -165,9 +165,7 @@ export default function ActiveRidePanel({
 
         <button
           type="button"
-          onClick={() =>
-            toast('Masked calling is enabled after telephony gateway configuration', 'neutral')
-          }
+          onClick={startCall}
           className="py-2.5 px-2 rounded-xl rf-btn-secondary flex flex-col items-center gap-1 text-[11px] font-semibold"
         >
           <Phone className="w-4 h-4" />

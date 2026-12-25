@@ -21,8 +21,17 @@ router.get('/get-suggestions',
     query('input').isString().isLength({ min: 3 }),
     authMiddleware.authUser,
     mapController.getAutoCompleteSuggestions
-)
+);
 
+router.get('/route',
+    authMiddleware.authAny,
+    query('fromLat').isFloat({ min: -90, max: 90 }).withMessage('Invalid fromLat'),
+    query('fromLng').isFloat({ min: -180, max: 180 }).withMessage('Invalid fromLng'),
+    query('toLat').isFloat({ min: -90, max: 90 }).withMessage('Invalid toLat'),
+    query('toLng').isFloat({ min: -180, max: 180 }).withMessage('Invalid toLng'),
+    mapController.getRoute
+);
 
+router.get('/config', mapController.getProviderConfig);
 
 module.exports = router;
