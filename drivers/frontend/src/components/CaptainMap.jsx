@@ -26,6 +26,7 @@ export default function CaptainMap() {
   const mapRef = useRef(null);
   const routeLayerRef = useRef(null);
   const captainMarkerRef = useRef(null);
+  const fittedRideKeyRef = useRef('');
   const [liveRoute, setLiveRoute] = useState({ rideId: null, path: null });
 
   const center = livePos || { ltd: 28.6315, lng: 77.2167 };
@@ -136,6 +137,27 @@ export default function CaptainMap() {
           className: 'rf-route-dash',
         }).addTo(layer);
       }
+
+      // Frame pickup/drop cleanly once per ride stage above the minimized mobile bar
+      const fitKey = `${activeRide._id}:${activeRide.status}`;
+      if (fittedRideKeyRef.current !== fitKey) {
+        fittedRideKeyRef.current = fitKey;
+        const isDesktop = window.innerWidth >= 1024;
+        const pts = [pCoords];
+        if (activeRide.category !== 'rental') pts.push(dCoords);
+        if (activeRide.status === 'accepted' && livePos) pts.push([livePos.ltd, livePos.lng]);
+        if (pts.length >= 2) {
+          map.fitBounds(L.latLngBounds(pts), {
+            paddingTopLeft: isDesktop ? [450, 90] : [44, 84],
+            paddingBottomRight: isDesktop ? [60, 70] : [44, 210],
+            maxZoom: 15,
+            animate: true,
+            duration: 0.45,
+          });
+        }
+      }
+    } else {
+      fittedRideKeyRef.current = '';
     }
 
     if (!livePos) return;
