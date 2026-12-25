@@ -33,7 +33,7 @@ function generateOtp(digits = 4) {
 }
 
 function generateRideCode() {
-    return `RF-${crypto.randomInt(88500, 99999)}`;
+    return `RF-${crypto.randomInt(100000, 999999)}`;
 }
 
 function computePromoDiscount(promoCode, vehicleType, fare) {
@@ -97,7 +97,7 @@ function computeAuthoritativeFare({
         finalDistanceKm = pkg.km;
         durationMin = pkg.hours * 60;
     } else if (category === 'outstation') {
-        const days = Math.max(1, Number(outstationDays) || 1);
+        const days = Math.min(30, Math.max(1, Number(outstationDays) || 1));
         const outRate = rate.outKm || 12;
         const billedKm =
             outstationTripType === 'roundtrip'
@@ -193,13 +193,19 @@ async function createRide(payload) {
         throw err;
     }
 
+    if (paymentMethod === 'wallet' && userDoc.walletBalance < pricing.fare) {
+        const err = new Error(`Insufficient wallet balance. Available: ₹${userDoc.walletBalance}, required: ₹${pricing.fare}`);
+        err.statusCode = 400;
+        throw err;
+    }
+
     const ride = await rideModel.create({
         rideCode: generateRideCode(),
         user: userDoc._id,
         category,
         rentalPackageId,
         outstationTripType: category === 'outstation' ? outstationTripType || 'oneway' : null,
-        outstationDays: Number(outstationDays) || 1,
+        outstationDays: Math.min(30, Math.max(1, Number(outstationDays) || 1)),
         vehicleType,
         pickup,
         pickupPlace: pickupPlace || { name: pickup, address: pickup, coords: [] },
@@ -337,26 +343,27 @@ async function chargeUserForRide(ride) {
 }
 
 async function endRide({ rideId, captain }) {
-    const existing = await rideModel.findOne({ _id: rideId, captain: captain._id });
-    if (!existing) {
-        const err = new Error('Ride not found');
-        err.statusCode = 404;
-        throw err;
-    }
-    if (existing.status !== 'ongoing') {
-        const err = new Error('Ride is not ongoing');
-        err.statusCode = 400;
-        throw err;
-    }
-
+    // Atomic transition prevents double-completion, double trip $inc, and double wallet/PayLater debit
     const ride = await rideModel
         .findOneAndUpdate(
-            { _id: rideId, captain: captain._id },
+            { _id: rideId, captain: captain._id, status: 'ongoing' },
             { status: 'completed' },
             { new: true }
         )
         .populate('user')
         .populate('captain');
+
+    if (!ride) {
+        const existing = await rideModel.findOne({ _id: rideId, captain: captain._id });
+        if (!existing) {
+            const err = new Error('Ride not found');
+            err.statusCode = 404;
+            throw err;
+        }
+        const err = new Error('Ride is not ongoing');
+        err.statusCode = 400;
+        throw err;
+    }
 
     const captainModel = require('../models/captain.model');
     await captainModel.findByIdAndUpdate(captain._id, { $inc: { trips: 1 } });

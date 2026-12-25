@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { body, query } = require('express-validator');
+const { body, query, param } = require('express-validator');
 const rideController = require('../controllers/ride.controller');
 const authMiddleware = require('../middlewares/auth.middleware');
 
@@ -45,11 +45,22 @@ router.post(
 router.post(
     '/:rideId/message',
     authMiddleware.authUser,
+    param('rideId').isMongoId().withMessage('Invalid ride id'),
     body('text').isString().isLength({ min: 1, max: 400 }).withMessage('Message text required'),
     rideController.sendMessage
 );
-router.post('/:rideId/sos', authMiddleware.authUser, rideController.triggerSos);
-router.post('/:rideId/support', authMiddleware.authUser, rideController.createSupportTicket);
+router.post(
+    '/:rideId/sos',
+    authMiddleware.authUser,
+    param('rideId').isMongoId().withMessage('Invalid ride id'),
+    rideController.triggerSos
+);
+router.post(
+    '/:rideId/support',
+    authMiddleware.authUser,
+    param('rideId').isMongoId().withMessage('Invalid ride id'),
+    rideController.createSupportTicket
+);
 
 router.post(
     '/confirm',

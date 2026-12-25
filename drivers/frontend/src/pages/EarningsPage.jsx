@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Wallet, ArrowUpRight, Star, CheckCircle2 } from 'lucide-react';
 import CaptainLayout from '../components/CaptainLayout';
 import { useCaptainStore } from '../context/CaptainStoreContext';
@@ -6,6 +6,7 @@ import { formatINR } from '../services/api';
 
 export default function EarningsPage() {
   const { earningsData, requestPayout } = useCaptainStore();
+  const [withdrawing, setWithdrawing] = useState(false);
   const s = earningsData?.summary || {
     todayEarnings: 0,
     weekEarnings: 0,
@@ -35,11 +36,19 @@ export default function EarningsPage() {
           </div>
           <button
             type="button"
-            disabled={(s.availableBalance || 0) <= 0}
-            onClick={requestPayout}
+            disabled={withdrawing || (s.availableBalance || 0) <= 0}
+            onClick={async () => {
+              setWithdrawing(true);
+              try {
+                await requestPayout();
+              } finally {
+                setWithdrawing(false);
+              }
+            }}
             className="rf-btn-primary px-4 py-2.5 rounded-xl text-[13px] font-bold inline-flex items-center gap-2 shrink-0"
           >
-            <Wallet className="w-4 h-4" /> Withdraw {formatINR(s.availableBalance || 0)}
+            <Wallet className="w-4 h-4" />
+            {withdrawing ? 'Processing…' : `Withdraw ${formatINR(s.availableBalance || 0)}`}
           </button>
         </div>
 

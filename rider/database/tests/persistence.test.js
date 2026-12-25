@@ -35,8 +35,10 @@ test('WiredTiger data persists across full mongod stop and restart', async () =>
         const seededAgain = await seedDatabase({ silent: true });
         assert.equal(seededAgain.insertedRides, 0);
 
+        // Flush WiredTiger checkpoint cleanly to disk before shutting down (matches engine.js)
+        await mongoose.connection.db.admin().command({ fsync: 1 });
         await mongoose.disconnect();
-        await mongod.stop({ doCleanup: false });
+        await mongod.stop({ doCleanup: false, force: false });
 
         // Boot #2: re-open the exact same directory on disk!
         mongod = await MongoMemoryServer.create({

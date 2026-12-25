@@ -205,9 +205,13 @@ export function CaptainStoreProvider({ children }) {
   const toggleOnlineStatus = useCallback(async () => {
     if (!captain) return;
     const next = captain.status === 'active' ? 'inactive' : 'active';
-    const res = await captainApi.setStatus(next);
-    setCaptain(res.data.captain);
-    toast(next === 'active' ? 'You are ONLINE · Receiving rides' : 'You are OFFLINE', next === 'active' ? 'transit' : 'neutral');
+    try {
+      const res = await captainApi.setStatus(next);
+      setCaptain(res.data.captain);
+      toast(next === 'active' ? 'You are ONLINE · Receiving rides' : 'You are OFFLINE', next === 'active' ? 'transit' : 'neutral');
+    } catch (err) {
+      toast(err.response?.data?.message || 'Could not update online status', 'danger');
+    }
   }, [captain, toast]);
 
   const acceptRide = useCallback(
@@ -232,11 +236,16 @@ export function CaptainStoreProvider({ children }) {
 
   const markArrived = useCallback(async () => {
     if (!activeRide) return;
-    stopGpsStream();
-    const res = await captainApi.markArrived(activeRide._id);
-    setActiveRide(res.data);
-    toast('Rider notified — ask for 4-digit PIN', 'transit');
-  }, [activeRide, stopGpsStream, toast]);
+    try {
+      stopGpsStream();
+      const res = await captainApi.markArrived(activeRide._id);
+      setActiveRide(res.data);
+      toast('Rider notified — ask for 4-digit PIN', 'transit');
+    } catch (err) {
+      toast(err.response?.data?.message || 'Could not mark arrived', 'danger');
+      refreshData();
+    }
+  }, [activeRide, stopGpsStream, toast, refreshData]);
 
   const startRide = useCallback(
     async (otp) => {
@@ -256,22 +265,31 @@ export function CaptainStoreProvider({ children }) {
 
   const endRide = useCallback(async () => {
     if (!activeRide) return;
-    stopGpsStream();
-    const res = await captainApi.endRide(activeRide._id);
-    const earned = Math.round((res.data.fare || 0) * 0.85);
-    setActiveRide(null);
-    setChatMessages([]);
-    toast(`Trip completed · Earned ₹${earned} net`, 'transit');
-    refreshData();
+    try {
+      stopGpsStream();
+      const res = await captainApi.endRide(activeRide._id);
+      const earned = Math.round((res.data.fare || 0) * 0.85);
+      setActiveRide(null);
+      setChatMessages([]);
+      toast(`Trip completed · Earned ₹${earned} net`, 'transit');
+      refreshData();
+    } catch (err) {
+      toast(err.response?.data?.message || 'Could not complete trip', 'danger');
+      refreshData();
+    }
   }, [activeRide, stopGpsStream, toast, refreshData]);
 
   const sendMessage = useCallback(
     async (text) => {
       if (!activeRide || !text.trim()) return;
-      const res = await captainApi.sendMessage(activeRide._id, text.trim());
-      setChatMessages((prev) => [...prev, res.data.msg]);
+      try {
+        const res = await captainApi.sendMessage(activeRide._id, text.trim());
+        setChatMessages((prev) => [...prev, res.data.msg]);
+      } catch (err) {
+        toast(err.response?.data?.message || 'Message failed to send', 'danger');
+      }
     },
-    [activeRide]
+    [activeRide, toast]
   );
 
   const requestPayout = useCallback(async () => {

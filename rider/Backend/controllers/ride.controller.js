@@ -235,6 +235,10 @@ module.exports.getNearbyCaptains = async (req, res, next) => {
 };
 
 module.exports.triggerSos = async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
+    }
     try {
         const ride = await rideModel.findOneAndUpdate(
             { _id: req.params.rideId, user: req.user._id },
@@ -256,6 +260,10 @@ module.exports.triggerSos = async (req, res, next) => {
 };
 
 module.exports.createSupportTicket = async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
+    }
     try {
         const message = String(req.body.message || 'Fare or lost-item inquiry').trim().slice(0, 400);
         const ticket = {
@@ -282,21 +290,20 @@ module.exports.sendMessage = async (req, res, next) => {
         return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
     }
     try {
-        const sender = req.user ? 'rider' : 'captain';
+        const existing = await rideModel.findById(req.params.rideId);
+        if (!existing) return res.status(404).json({ message: 'Ride not found' });
+        if (String(existing.user) !== String(req.user._id)) {
+            return res.status(403).json({ message: 'Forbidden: not your ride' });
+        }
+
         const { ride, msg } = await rideService.addChatMessage({
             rideId: req.params.rideId,
-            sender,
+            sender: 'rider',
             text: req.body.text,
         });
-        if (!ride) return res.status(404).json({ message: 'Ride not found' });
 
-        if (sender === 'rider' && ride.captain?.socketId) {
+        if (ride?.captain?.socketId) {
             sendMessageToSocketId(ride.captain.socketId, {
-                event: 'ride-message',
-                data: { rideId: ride._id, msg },
-            });
-        } else if (sender === 'captain' && ride.user?.socketId) {
-            sendMessageToSocketId(ride.user.socketId, {
                 event: 'ride-message',
                 data: { rideId: ride._id, msg },
             });

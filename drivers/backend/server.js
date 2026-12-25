@@ -7,7 +7,7 @@ const server = http.createServer((req, res) => {
     const proxyReq = http.request(
         {
             hostname: CORE_URL.hostname,
-            port: CORE_URL.port,
+            port: CORE_URL.port || (CORE_URL.protocol === 'https:' ? 443 : 80),
             path: req.url,
             method: req.method,
             headers: {
@@ -22,6 +22,10 @@ const server = http.createServer((req, res) => {
     );
 
     proxyReq.on('error', (err) => {
+        if (res.headersSent) {
+            res.end();
+            return;
+        }
         res.writeHead(502, { 'Content-Type': 'application/json' });
         res.end(
             JSON.stringify({

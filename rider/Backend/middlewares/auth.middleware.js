@@ -4,10 +4,11 @@ const jwt = require('jsonwebtoken');
 const blacklistTokenModel = require('../models/blacklistToken.model');
 
 function extractToken(req) {
-    const cookieToken = req.cookies?.token;
     const header = req.headers?.authorization;
     const bearerToken = header && header.startsWith('Bearer ') ? header.split(' ')[1] : null;
-    return cookieToken || bearerToken || null;
+    const cookieToken = req.cookies?.token;
+    // Prefer explicit Bearer token so Rider (:5173) and Driver (:5174) never collide via shared-host cookies
+    return bearerToken || cookieToken || null;
 }
 
 module.exports.authUser = async (req, res, next) => {

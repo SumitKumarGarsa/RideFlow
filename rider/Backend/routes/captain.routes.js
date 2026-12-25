@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { body } = require('express-validator');
+const { body, param } = require('express-validator');
 const captainController = require('../controllers/captain.controller');
 const authMiddleware = require('../middlewares/auth.middleware');
 
@@ -38,7 +38,12 @@ router.get('/history', authMiddleware.authCaptain, captainController.getCaptainH
 router.get('/earnings', authMiddleware.authCaptain, captainController.getCaptainEarnings);
 router.post('/payout', authMiddleware.authCaptain, captainController.requestPayout);
 router.patch('/documents', authMiddleware.authCaptain, captainController.updateDocuments);
-router.post('/message/:rideId', authMiddleware.authCaptain, captainController.sendCaptainMessage);
+router.post(
+    '/message/:rideId',
+    authMiddleware.authCaptain,
+    param('rideId').isMongoId().withMessage('Invalid ride id'),
+    captainController.sendCaptainMessage
+);
 router.get('/logout', authMiddleware.authCaptain, captainController.logoutCaptain);
 
 module.exports = router;

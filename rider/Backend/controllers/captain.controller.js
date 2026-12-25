@@ -90,11 +90,23 @@ module.exports.updateCaptainProfile = async (req, res, next) => {
         if (fullname?.firstname) captain.fullname.firstname = String(fullname.firstname).trim();
         if (typeof fullname?.lastname === 'string') captain.fullname.lastname = fullname.lastname.trim();
         if (vehicle) {
+            const allowedTypes = ['moto', 'motorcycle', 'auto', 'ev', 'go', 'car', 'premier', 'xl'];
             if (vehicle.model) captain.vehicle.model = String(vehicle.model).trim();
             if (vehicle.color) captain.vehicle.color = String(vehicle.color).trim();
             if (vehicle.plate) captain.vehicle.plate = String(vehicle.plate).toUpperCase().trim();
-            if (vehicle.capacity) captain.vehicle.capacity = Number(vehicle.capacity);
-            if (vehicle.vehicleType) captain.vehicle.vehicleType = vehicle.vehicleType;
+            if (vehicle.capacity != null) {
+                const capNum = Number(vehicle.capacity);
+                if (!Number.isInteger(capNum) || capNum < 1 || capNum > 12) {
+                    return res.status(400).json({ message: 'Capacity must be a whole number between 1 and 12' });
+                }
+                captain.vehicle.capacity = capNum;
+            }
+            if (vehicle.vehicleType) {
+                if (!allowedTypes.includes(vehicle.vehicleType)) {
+                    return res.status(400).json({ message: 'Invalid vehicle type' });
+                }
+                captain.vehicle.vehicleType = vehicle.vehicleType;
+            }
         }
         await captain.save();
         return res.status(200).json({ captain: captain.toSafeJSON() });
@@ -269,17 +281,22 @@ module.exports.getCaptainEarnings = async (req, res, next) => {
 
 module.exports.sendCaptainMessage = async (req, res, next) => {
     try {
-        const text = String(req.body.text || '').trim();
+        const text = String(req.body.text || '').trim().slice(0, 400);
         if (!text) return res.status(400).json({ message: 'Message text required' });
+
+        const existing = await rideModel.findById(req.params.rideId);
+        if (!existing) return res.status(404).json({ message: 'Ride not found' });
+        if (!existing.captain || String(existing.captain) !== String(req.captain._id)) {
+            return res.status(403).json({ message: 'Forbidden: ride not assigned to this captain' });
+        }
 
         const { ride, msg } = await rideService.addChatMessage({
             rideId: req.params.rideId,
             sender: 'captain',
             text,
         });
-        if (!ride) return res.status(404).json({ message: 'Ride not found' });
 
-        if (ride.user?.socketId) {
+        if (ride?.user?.socketId) {
             sendMessageToSocketId(ride.user.socketId, {
                 event: 'ride-message',
                 data: { rideId: ride._id, msg },
@@ -299,7 +316,8 @@ module.exports.requestPayout = async (req, res, next) => {
             (acc, r) => acc + Math.max(0, Math.round((r.fare || 0) * 0.85) + (r.tip || 0)),
             0
         );
-        const available = Math.max(0, totalEarnings - (captain.withdrawnTotal || 0));
+        const prevWithdrawn = captain.withdrawnTotal || 0;
+        const available = Math.max(0, totalEarnings - prevWithdrawn);
         if (available <= 0) {
             return res.status(400).json({ message: 'No withdrawable balance available' });
         }
@@ -309,10 +327,18 @@ module.exports.requestPayout = async (req, res, next) => {
             status: 'processed',
             createdAt: new Date(),
         };
-        captain.withdrawnTotal = (captain.withdrawnTotal || 0) + available;
-        captain.payouts.unshift(payout);
-        await captain.save();
-        return res.status(201).json({ payout, captain: captain.toSafeJSON() });
+        const updated = await captainModel.findOneAndUpdate(
+            { _id: req.captain._id, withdrawnTotal: prevWithdrawn },
+            {
+                $inc: { withdrawnTotal: available },
+                $push: { payouts: { $each: [payout], $position: 0 } },
+            },
+            { new: true }
+        );
+        if (!updated) {
+            return res.status(409).json({ message: 'Payout already in progress, please retry' });
+        }
+        return res.status(201).json({ payout, captain: updated.toSafeJSON() });
     } catch (err) {
         return next(err);
     }

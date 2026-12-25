@@ -112,6 +112,7 @@ export default function RideFlowMap({
   const vehiclesLayerRef = useRef(null);
   const captainMarkerRef = useRef(null);
   const captainAnimRef = useRef({ raf: null, current: null });
+  const initialCenterRef = useRef(pickup?.coords || DEFAULT_CENTER);
   const [tileError, setTileError] = useState(false);
   const [followCaptain, setFollowCaptain] = useState(true);
 
@@ -120,9 +121,10 @@ export default function RideFlowMap({
   // Init Leaflet map once
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
+    const animState = captainAnimRef.current;
 
     const map = L.map(mapContainerRef.current, {
-      center: pickup?.coords || DEFAULT_CENTER,
+      center: initialCenterRef.current,
       zoom: 13,
       zoomControl: false,
       attributionControl: true,
@@ -150,7 +152,7 @@ export default function RideFlowMap({
 
     return () => {
       clearTimeout(resizeTimer);
-      if (captainAnimRef.current.raf) cancelAnimationFrame(captainAnimRef.current.raf);
+      if (animState.raf) cancelAnimationFrame(animState.raf);
       captainMarkerRef.current = null;
       map.stop();
       map.remove();

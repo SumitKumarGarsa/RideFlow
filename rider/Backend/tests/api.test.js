@@ -13,12 +13,13 @@ const { disconnectFromDb } = require('../db/db');
 let server;
 let baseUrl;
 
-async function req(method, path, { token, body } = {}) {
+async function req(method, path, { token, cookie, body } = {}) {
     const res = await fetch(`${baseUrl}${path}`, {
         method,
         headers: {
             'Content-Type': 'application/json',
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(cookie ? { Cookie: cookie } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
     });
@@ -280,6 +281,56 @@ test('auth, security, wallet, paylater, and full non-auto-completing ride lifecy
         body: { rideId },
     });
     assert.equal(devAssignGone.status, 404, 'dev shortcut route must be removed');
+
+    // 18b. Regression checks: Bearer beats shared-host cookie, ownership, duplicate plate 409, invalid ObjectId 400, double end-ride & wallet underflow
+    const bearerOverCookie = await req('GET', '/users/profile', {
+        token: riderToken,
+        cookie: `token=${cap1Token}`,
+    });
+    assert.equal(bearerOverCookie.status, 200, 'explicit Bearer token must override shared-host cookie');
+
+    const badChatCap = await req('POST', `/captains/message/${rideId}`, {
+        token: cap2Token,
+        body: { text: 'Unauthorized message' },
+    });
+    assert.equal(badChatCap.status, 403, 'other captain must not post messages to unassigned ride');
+
+    const badRideIdSos = await req('POST', '/rides/not-a-valid-id/sos', {
+        token: riderToken,
+        body: { note: 'bad id' },
+    });
+    assert.equal(badRideIdSos.status, 400, 'invalid mongo id must return 400, not 500');
+
+    const dupPlate = await req('POST', '/captains/register', {
+        body: {
+            fullname: { firstname: 'Dup', lastname: 'Driver' },
+            email: 'dup.plate@rideflow.in',
+            password: 'password123',
+            vehicle: { model: 'Dzire', color: 'White', plate: 'DL01AB1111', capacity: 4, vehicleType: 'go' },
+        },
+    });
+    assert.equal(dupPlate.status, 409, 'duplicate plate must return 409 Conflict');
+
+    const walletOverdraw = await req('POST', '/rides/create', {
+        token: riderToken,
+        body: {
+            pickup: 'Connaught Place',
+            destination: 'Agra Taj Mahal',
+            category: 'outstation',
+            outstationTripType: 'roundtrip',
+            outstationDays: 3,
+            vehicleType: 'xl',
+            distanceKm: 230,
+            paymentMethod: 'wallet',
+        },
+    });
+    assert.equal(walletOverdraw.status, 400, 'wallet payment exceeding balance must be rejected');
+
+    const doubleEnd = await req('POST', '/rides/end-ride', { token: cap1Token, body: { rideId } });
+    assert.equal(doubleEnd.status, 400, 'completed ride cannot be ended twice');
+
+    const doublePayout = await req('POST', '/captains/payout', { token: cap1Token });
+    assert.equal(doublePayout.status, 400, 'zero balance payout must be rejected');
 
     // 19. Logout revokes token
     const logout = await req('GET', '/users/logout', { token: riderToken });
