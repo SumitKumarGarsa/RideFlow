@@ -43,7 +43,17 @@ function formatShortDist(distKm, distM) {
   return m < 1000 ? `${m} m` : `${(m / 1000).toFixed(2)} km`;
 }
 
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function pinMarkerHtml(kind, labelText = '', isPulse = false) {
+  const safeLabel = escapeHtml(labelText);
   const isPickup = kind === 'pickup';
   const isStop = kind === 'stop';
   const dot = isPickup
@@ -56,7 +66,7 @@ function pinMarkerHtml(kind, labelText = '', isPulse = false) {
     ? `<div class="rf-pulse-ring" style="position:absolute;top:50%;left:50%;width:24px;height:24px;border-radius:999px;border:2px solid #15803D;"></div>`
     : '';
 
-  const chip = labelText
+  const chip = safeLabel
     ? `<div style="
         position:absolute;bottom:22px;left:50%;transform:translateX(-50%);
         white-space:nowrap;
@@ -65,7 +75,7 @@ function pinMarkerHtml(kind, labelText = '', isPulse = false) {
         font-size:11px;font-weight:700;
         padding:3px 8px;border-radius:7px;
         box-shadow:0 6px 18px rgba(0,0,0,0.22);
-      ">${labelText}</div>`
+      ">${safeLabel}</div>`
     : '';
 
   return `<div style="position:relative;width:16px;height:16px;display:flex;align-items:center;justify-content:center;">${pulse}${chip}${dot}</div>`;

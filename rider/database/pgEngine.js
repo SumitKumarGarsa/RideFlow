@@ -95,6 +95,9 @@ async function startPostgres(overrideModeOrUrl) {
         const adminClient = activePgServer.getPgClient('postgres');
         await adminClient.connect();
         try {
+            if (!/^[a-zA-Z0-9_]{1,63}$/.test(cfg.dbName)) {
+                throw new Error('Invalid PostgreSQL database identifier');
+            }
             const exists = await adminClient.query('SELECT 1 FROM pg_database WHERE datname = $1', [cfg.dbName]);
             if (exists.rowCount === 0) {
                 await adminClient.query(`CREATE DATABASE "${cfg.dbName}"`);

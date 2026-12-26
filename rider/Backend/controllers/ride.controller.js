@@ -14,6 +14,17 @@ function sanitizeRideForCaptain(rideObj) {
     if (!rideObj) return null;
     const obj = { ...rideObj };
     delete obj.otp;
+    if (obj.user && typeof obj.user === 'object') {
+        const u = { ...obj.user };
+        delete u.email;
+        delete u.socketId;
+        obj.user = u;
+    }
+    if (obj.captain && typeof obj.captain === 'object') {
+        const c = { ...obj.captain };
+        delete c.socketId;
+        obj.captain = c;
+    }
     return obj;
 }
 

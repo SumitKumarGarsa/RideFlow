@@ -251,7 +251,7 @@ function initializeSocket(server) {
             if (await tokensRepo.isBlacklisted(token)) {
                 return next(new Error('Unauthorized: token revoked'));
             }
-            const decoded = jwt.verify(token, process.env.JWT_SECRET);
+            const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
             const role = decoded.role === 'captain' ? 'captain' : 'user';
             if (role === 'captain') {
                 const cap = await captainsRepo.findById(decoded._id, { includePayouts: false });

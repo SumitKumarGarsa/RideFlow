@@ -68,6 +68,7 @@ async function getPayouts(captainId, client = null) {
 
 function generateAuthToken(captainId) {
     return jwt.sign({ _id: String(captainId), role: 'captain' }, process.env.JWT_SECRET, {
+        algorithm: 'HS256',
         expiresIn: '24h',
     });
 }

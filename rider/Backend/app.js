@@ -2,6 +2,8 @@ const dotenv = require('dotenv');
 dotenv.config();
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
+const { rateLimit } = require('express-rate-limit');
 const cookieParser = require('cookie-parser');
 
 const userRoutes = require('./routes/user.routes');
@@ -15,7 +17,27 @@ const ridesRepo = require('./db/repos/rides.repo');
 const mongoLogs = require('./db/repos/mongoLogs.repo');
 const { isGoogleMapsConfigured, isTelephonyConfigured } = require('./services/maps.service');
 
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16) {
+    throw new Error('Fatal security error: JWT_SECRET must be set and at least 16 characters long.');
+}
+
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 'loopback');
+
+// Strict HTTP security headers
+app.use(
+    helmet({
+        crossOriginResourcePolicy: { policy: 'cross-origin' },
+        contentSecurityPolicy: {
+            directives: {
+                defaultSrc: ["'none'"],
+                frameAncestors: ["'none'"],
+            },
+        },
+        referrerPolicy: { policy: 'no-referrer' },
+    })
+);
 
 const allowedOrigins = [
     'http://localhost:5173',
@@ -40,16 +62,48 @@ app.use(
     cors({
         origin: (origin, callback) => {
             if (isAllowedOrigin(origin)) return callback(null, true);
-            return callback(new Error(`Origin ${origin} not allowed by CORS`));
+            const err = new Error('Origin not allowed by CORS');
+            err.statusCode = 403;
+            return callback(err);
         },
         credentials: true,
     })
 );
 
-app.use(express.json({ limit: '1mb' }));
-app.use(express.urlencoded({ extended: true }));
+// Rate limiting shields (brute-force, credential stuffing, OTP guessing, scraping DoS)
+const standardLimitMsg = (msg) => ({ message: msg });
+const globalLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: standardLimitMsg('Too many requests. Please slow down.'),
+});
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 25,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests: false,
+    message: standardLimitMsg('Too many authentication attempts. Try again in 15 minutes.'),
+});
+const sensitiveLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 40,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: standardLimitMsg('Too many sensitive requests. Please wait a minute.'),
+});
+
+app.use(globalLimiter);
+app.use(['/users/login', '/users/register', '/captains/login', '/captains/register', '/captains/change-password'], authLimiter);
+app.use(['/rides/start-ride', '/users/wallet/topup', '/captains/payout'], sensitiveLimiter);
+
+app.use(express.json({ limit: '512kb' }));
+app.use(express.urlencoded({ extended: false, limit: '256kb' }));
 app.use(cookieParser());
 
+// Public health endpoint — zero internal disk paths, ports, or connection URIs leaked
 app.get('/health', async (req, res) => {
     const meta = getDbMeta();
     let pgCounts = null;
@@ -89,11 +143,15 @@ app.get('/health', async (req, res) => {
             counts: pgCounts,
         },
         postgres: {
-            ...meta.postgres,
+            mode: meta.postgres?.mode,
+            dbName: meta.postgres?.dbName,
+            connected: Boolean(meta.postgres?.connected),
             counts: pgCounts,
         },
         mongodb: {
-            ...meta.mongodb,
+            mode: meta.mongodb?.mode,
+            dbName: meta.mongodb?.dbName,
+            connected: Boolean(meta.mongodb?.connected),
             counts: mongoCounts,
         },
         mapsApiConfigured,
@@ -117,27 +175,33 @@ app.use('/maps', mapsRoutes);
 app.use('/rides', rideRoutes);
 
 app.use((req, res) => {
-    res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });
+    res.status(404).json({ message: 'Route not found' });
 });
 
-// Global error handler — maps both PostgreSQL and MongoDB errors cleanly
+// Global error handler — never expose internal stack traces or DB internals on 500
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
+    if (err.type === 'entity.parse.failed') {
+        return res.status(400).json({ message: 'Malformed JSON body' });
+    }
+    if (err.type === 'entity.too.large') {
+        return res.status(413).json({ message: 'Request payload too large' });
+    }
     if (err.code === '23505' || err.code === 11000) {
-        const detail = err.detail || Object.keys(err.keyPattern || {})[0] || 'field';
-        return res.status(409).json({ message: `Duplicate value: ${detail}` });
+        return res.status(409).json({ message: 'A record with this unique value already exists' });
     }
     if (err.code === '22P02' || err.name === 'CastError') {
         return res.status(400).json({ message: 'Invalid identifier format' });
     }
     if (err.code === '23503' || err.code === '23514') {
-        return res.status(400).json({ message: err.detail || err.message || 'Constraint violation' });
+        return res.status(400).json({ message: 'Invalid data constraint' });
     }
     const status = err.statusCode || (err.name === 'ValidationError' ? 400 : 500);
     if (status >= 500) {
-        console.error('[API Error]', err);
+        console.error('[API Error]', err.message);
+        return res.status(500).json({ message: 'Internal server error' });
     }
-    return res.status(status).json({ message: err.message || 'Internal server error' });
+    return res.status(status).json({ message: err.message || 'Request failed' });
 });
 
 module.exports = app;

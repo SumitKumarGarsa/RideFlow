@@ -32,13 +32,23 @@ function panToVisibleCaptain(map, target) {
   map.panTo(shifted, { animate: true, duration: 0.6 });
 }
 
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function pinHtml(kind, label) {
+  const safeLabel = escapeHtml(label);
   const color = kind === 'pickup' ? '#15803D' : '#111111';
   const radius = kind === 'pickup' ? '999px' : '3px';
   return `<div style="position:relative;width:16px;height:16px;display:flex;align-items:center;justify-content:center;">
     ${
-      label
-        ? `<div style="position:absolute;bottom:22px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#111111;color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:7px;box-shadow:0 6px 18px rgba(0,0,0,0.25);">${label}</div>`
+      safeLabel
+        ? `<div style="position:absolute;bottom:22px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#111111;color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:7px;box-shadow:0 6px 18px rgba(0,0,0,0.25);">${safeLabel}</div>`
         : ''
     }
     <div style="width:14px;height:14px;border-radius:${radius};background:${color};border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,0.3);"></div>

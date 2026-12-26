@@ -58,6 +58,7 @@ async function getTransactions(userId, client = null) {
 
 function generateAuthToken(userId) {
     return jwt.sign({ _id: String(userId), role: 'user' }, process.env.JWT_SECRET, {
+        algorithm: 'HS256',
         expiresIn: '24h',
     });
 }

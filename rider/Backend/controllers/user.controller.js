@@ -101,7 +101,8 @@ module.exports.topUpWallet = async (req, res, next) => {
         if (!Number.isFinite(amount) || amount < 10 || amount > 50000) {
             return res.status(400).json({ message: 'Amount must be between ₹10 and ₹50,000' });
         }
-        const user = await usersRepo.topUpWallet(req.user._id, amount, req.body.method || 'UPI');
+        const safeMethod = String(req.body.method || 'UPI').trim().slice(0, 40) || 'UPI';
+        const user = await usersRepo.topUpWallet(req.user._id, amount, safeMethod);
         return res.status(200).json({ user });
     } catch (err) {
         return next(err);
@@ -128,8 +129,8 @@ module.exports.togglePass = async (req, res, next) => {
 
 module.exports.updateSavedPlaces = async (req, res, next) => {
     try {
-        if (!Array.isArray(req.body.savedPlaces)) {
-            return res.status(400).json({ message: 'savedPlaces must be an array' });
+        if (!Array.isArray(req.body.savedPlaces) || req.body.savedPlaces.length > 20) {
+            return res.status(400).json({ message: 'savedPlaces must be an array (max 20)' });
         }
         const user = await usersRepo.updateSavedPlaces(req.user._id, req.body.savedPlaces);
         return res.status(200).json({ user });
@@ -140,8 +141,8 @@ module.exports.updateSavedPlaces = async (req, res, next) => {
 
 module.exports.updateTrustedContacts = async (req, res, next) => {
     try {
-        if (!Array.isArray(req.body.trustedContacts)) {
-            return res.status(400).json({ message: 'trustedContacts must be an array' });
+        if (!Array.isArray(req.body.trustedContacts) || req.body.trustedContacts.length > 10) {
+            return res.status(400).json({ message: 'trustedContacts must be an array (max 10)' });
         }
         const user = await usersRepo.updateTrustedContacts(req.user._id, req.body.trustedContacts);
         return res.status(200).json({ user });

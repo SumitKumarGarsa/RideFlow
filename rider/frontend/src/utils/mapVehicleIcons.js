@@ -105,8 +105,14 @@ export function buildVehicleDivIcon({
        <div style="position:absolute;top:50%;left:50%;width:42px;height:42px;transform:translate(-50%,-50%);border-radius:999px;background:rgba(21,128,61,0.12);pointer-events:none;"></div>`
     : '';
 
-  const chip = badgeText
-    ? `<div class="rf-eta-chip" style="position:absolute;bottom:42px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#111111;color:#FFFFFF;font-family:'Plus Jakarta Sans',sans-serif;font-size:10.5px;font-weight:700;padding:2.5px 7px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,0.3);pointer-events:none;">${badgeText}</div>`
+  const safeBadge = String(badgeText ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+  const chip = safeBadge
+    ? `<div class="rf-eta-chip" style="position:absolute;bottom:42px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#111111;color:#FFFFFF;font-family:'Plus Jakarta Sans',sans-serif;font-size:10.5px;font-weight:700;padding:2.5px 7px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,0.3);pointer-events:none;">${safeBadge}</div>`
     : '';
 
   const html = `<div style="position:relative;width:44px;height:44px;display:flex;align-items:center;justify-content:center;">

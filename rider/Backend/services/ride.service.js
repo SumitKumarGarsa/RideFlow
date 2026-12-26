@@ -28,6 +28,10 @@ const PROMOS = {
     SAVE40: { type: 'flat', value: 40, max: 40, minFare: 150, vehicles: null },
 };
 
+const otpLockoutMap = new Map(); // rideId -> { fails, lockedUntil }
+const OTP_MAX_FAILS = 5;
+const OTP_LOCK_MS = 5 * 60 * 1000;
+
 function haversineKm(a, b) {
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== 2 || b.length !== 2) return 0;
     const [lat1, lng1] = a.map(Number);
@@ -321,16 +325,43 @@ async function startRide({ rideId, otp, captain }) {
         err.statusCode = 403;
         throw err;
     }
+    if (existing.status === 'pending') {
+        const err = new Error('Cannot start ride before accepting');
+        err.statusCode = 400;
+        throw err;
+    }
     if (!['accepted', 'arrived'].includes(existing.status)) {
         const err = new Error(`Cannot start ride in status: ${existing.status}`);
         err.statusCode = 400;
         throw err;
     }
-    if (existing.otp !== String(otp).trim()) {
-        const err = new Error('Invalid OTP');
-        err.statusCode = 400;
+    const lockKey = String(rideId);
+    const lockState = otpLockoutMap.get(lockKey);
+    if (lockState?.lockedUntil && Date.now() < lockState.lockedUntil) {
+        const err = new Error('Too many wrong PIN attempts. Ride PIN verification locked for 5 minutes.');
+        err.statusCode = 429;
         throw err;
     }
+    // Timing-safe comparison prevents timing side-channel leaks on the 4-digit PIN
+    const expectedBuf = Buffer.from(String(existing.otp));
+    const providedBuf = Buffer.from(String(otp).trim());
+    const otpMatches =
+        expectedBuf.length === providedBuf.length && crypto.timingSafeEqual(expectedBuf, providedBuf);
+    if (!otpMatches) {
+        const fails = (lockState?.fails || 0) + 1;
+        otpLockoutMap.set(lockKey, {
+            fails,
+            lockedUntil: fails >= OTP_MAX_FAILS ? Date.now() + OTP_LOCK_MS : 0,
+        });
+        const err = new Error(
+            fails >= OTP_MAX_FAILS
+                ? 'Too many wrong PIN attempts. Locked for 5 minutes.'
+                : 'Invalid OTP'
+        );
+        err.statusCode = fails >= OTP_MAX_FAILS ? 429 : 400;
+        throw err;
+    }
+    otpLockoutMap.delete(lockKey);
 
     const ride = await ridesRepo.startRideAtomic(rideId, captain._id);
     await mongoLogs.logAudit({ rideId: ride._id, eventType: 'ride.started', actorRole: 'captain', actorId: captain._id });

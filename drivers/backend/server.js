@@ -10,6 +10,7 @@ const server = http.createServer((req, res) => {
             port: CORE_URL.port || (CORE_URL.protocol === 'https:' ? 443 : 80),
             path: req.url,
             method: req.method,
+            timeout: 15000,
             headers: {
                 ...req.headers,
                 host: CORE_URL.host,
@@ -21,19 +22,17 @@ const server = http.createServer((req, res) => {
         }
     );
 
-    proxyReq.on('error', (err) => {
+    proxyReq.on('timeout', () => {
+        proxyReq.destroy();
+    });
+
+    proxyReq.on('error', () => {
         if (res.headersSent) {
             res.end();
             return;
         }
         res.writeHead(502, { 'Content-Type': 'application/json' });
-        res.end(
-            JSON.stringify({
-                message: 'RideFlow Core API unreachable',
-                coreUrl: CORE_URL.origin,
-                error: err.message,
-            })
-        );
+        res.end(JSON.stringify({ message: 'RideFlow Core API temporarily unreachable' }));
     });
 
     req.pipe(proxyReq, { end: true });
