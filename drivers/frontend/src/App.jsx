@@ -13,7 +13,7 @@ function Protected({ children }) {
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--ink-muted)] text-sm font-medium">
-        Loading Captain Portal…
+        Loading Sarathi Portal…
       </div>
     );
   }
@@ -31,6 +31,7 @@ export default function App() {
       <Route path="/earnings" element={<Protected><EarningsPage /></Protected>} />
       <Route path="/trips" element={<Protected><TripsPage /></Protected>} />
       <Route path="/vehicle" element={<Protected><VehiclePage /></Protected>} />
+      <Route path="/profile" element={<Protected><VehiclePage /></Protected>} />
       <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
   );

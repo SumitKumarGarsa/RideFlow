@@ -108,7 +108,7 @@ export default function ChatDrawer({ onClose }) {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Message your captain…"
+            placeholder="Message your Sarathi…"
             className="rf-input flex-1 px-3.5 py-2.5 rounded-xl text-[13px]"
           />
           <button

@@ -93,5 +93,10 @@ export const riderApi = {
       params: { fromLat: from[0], fromLng: from[1], toLat: to[0], toLng: to[1] },
       timeout: 5000,
     }),
+  reverseGeocode: (lat, lng) =>
+    apiClient.get('/maps/reverse', {
+      params: { lat, lng },
+      timeout: 4500,
+    }),
   getProviderConfig: () => axios.get(`${API_BASE_URL}/maps/config`, { timeout: 2500 }),
 };

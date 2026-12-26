@@ -60,7 +60,12 @@ function mapServerRideToUi(doc) {
 
   const captainLocation =
     doc.captain?.location?.ltd != null && doc.captain?.location?.lng != null
-      ? { ltd: doc.captain.location.ltd, lng: doc.captain.location.lng }
+      ? {
+          ltd: doc.captain.location.ltd,
+          lng: doc.captain.location.lng,
+          heading: Number.isFinite(doc.captain.location.heading) ? doc.captain.location.heading : 0,
+          accuracyM: doc.captain.location.accuracyM ?? null,
+        }
       : null;
 
   const fleetMatch = VEHICLE_FLEET.find((v) => v.id === (doc.vehicleType || 'go'));
@@ -328,7 +333,7 @@ export function RiderStoreProvider({ children }) {
       if (currentRideId) {
         socketRef.current?.emit('call:recording-state', { rideId: currentRideId, recording: true });
       }
-      toast('Recording started — captain notified', 'neutral');
+      toast('Recording started — Sarathi notified', 'neutral');
     } catch (err) {
       if (audioCtxRef.current) {
         audioCtxRef.current.close().catch(() => {});
@@ -426,7 +431,7 @@ export function RiderStoreProvider({ children }) {
       return;
     }
     const rideId = activeRide._id;
-    const peerName = activeRide.captain?.name || 'Captain';
+    const peerName = activeRide.captain?.name || 'Sarathi';
     setCallState({ rideId, peerName, status: 'calling', muted: false, error: null });
     try {
       const pc = await createPeerConnection(rideId);
@@ -574,9 +579,11 @@ export function RiderStoreProvider({ children }) {
               setChatMessages(mapped.chatMessages || []);
               if (mapped.captainLocation) {
                 setLiveCaptainLocation({
-                  location: mapped.captainLocation,
-                  heading: 0,
+                  location: { ltd: mapped.captainLocation.ltd, lng: mapped.captainLocation.lng },
+                  heading: mapped.captainLocation.heading || 0,
+                  accuracyM: mapped.captainLocation.accuracyM ?? null,
                   distanceKm: null,
+                  distanceM: null,
                   etaMin: null,
                   progress: mapped.progress,
                   updatedAt: Date.now(),
@@ -624,7 +631,7 @@ export function RiderStoreProvider({ children }) {
     s.on('call:incoming', ({ rideId, sdp, fromName }) => {
       pendingOfferRef.current = { rideId, sdp };
       pendingIceRef.current = [];
-      setCallState({ rideId, peerName: fromName || 'Captain', status: 'incoming', muted: false, error: null });
+      setCallState({ rideId, peerName: fromName || 'Sarathi', status: 'incoming', muted: false, error: null });
     });
 
     s.on('call:answered', async ({ sdp }) => {
@@ -665,7 +672,7 @@ export function RiderStoreProvider({ children }) {
 
     s.on('call:recording-state', ({ recording }) => {
       setCallState((prev) => (prev ? { ...prev, peerRecording: Boolean(recording) } : prev));
-      if (recording) toast('Captain started recording this call', 'neutral');
+      if (recording) toast('Sarathi started recording this call', 'neutral');
     });
 
     s.on('call:error', ({ message }) => {
@@ -675,15 +682,30 @@ export function RiderStoreProvider({ children }) {
 
     s.on('ride-confirmed', (rideDoc) => {
       const mapped = mapServerRideToUi(rideDoc);
+      lastLocationPacketAtRef.current = 0;
       setActiveRide(mapped);
+      setLiveCaptainLocation(
+        mapped.captainLocation
+          ? {
+              location: { ltd: mapped.captainLocation.ltd, lng: mapped.captainLocation.lng },
+              heading: mapped.captainLocation.heading || 0,
+              accuracyM: mapped.captainLocation.accuracyM ?? null,
+              distanceKm: null,
+              distanceM: null,
+              etaMin: null,
+              progress: mapped.progress,
+              updatedAt: Date.now(),
+            }
+          : null
+      );
       setChatMessages(mapped.chatMessages || []);
       setBookingStage('riding');
-      toast(`${mapped.captain?.name || 'A captain'} accepted your ride`, 'transit');
+      toast(`${mapped.captain?.name || 'A Sarathi'} accepted your ride`, 'transit');
     });
 
     s.on('ride-arrived', () => {
       setActiveRide((prev) => (prev ? { ...prev, status: 'arrived', progress: 1, etaToPickupMin: 0 } : prev));
-      toast('Captain arrived at pickup point', 'transit');
+      toast('Sarathi arrived at pickup point', 'transit');
     });
 
     s.on('ride-started', () => {
@@ -700,12 +722,13 @@ export function RiderStoreProvider({ children }) {
     });
 
     s.on('ride-cancelled', ({ reason, cancelledBy } = {}) => {
+      lastLocationPacketAtRef.current = 0;
       setActiveRide(null);
       setLiveCaptainLocation(null);
       setBookingStage('search');
       toast(
         cancelledBy === 'captain'
-          ? `Captain cancelled: ${reason || 'Unavailable'}`
+          ? `Sarathi cancelled: ${reason || 'Unavailable'}`
           : 'Ride was cancelled',
         'danger'
       );
@@ -998,7 +1021,7 @@ export function RiderStoreProvider({ children }) {
       setActiveRide(mapped);
       setChatMessages([]);
       setBookingStage('matching');
-      toast(`Ride #${mapped.id} sent to online captains`, 'transit');
+      toast(`Ride #${mapped.id} sent to online Sarathis`, 'transit');
     } catch (err) {
       toast(err.response?.data?.message || 'Could not book ride', 'danger');
     }
@@ -1137,6 +1160,25 @@ export function RiderStoreProvider({ children }) {
     }
   }, [applyServerUser, toast]);
 
+  const updateRiderProfile = useCallback(
+    async ({ firstname, lastname, email, phone }) => {
+      try {
+        const res = await riderApi.updateProfile({
+          fullname: { firstname: firstname.trim(), lastname: (lastname || '').trim() },
+          email: email.trim().toLowerCase(),
+          phone: (phone || '').trim(),
+        });
+        applyServerUser(res.data.user);
+        toast('Profile saved to database', 'transit');
+        return true;
+      } catch (err) {
+        toast(err.response?.data?.message || 'Could not update profile', 'danger');
+        return false;
+      }
+    },
+    [applyServerUser, toast]
+  );
+
   const togglePass = useCallback(
     async (next) => {
       try {
@@ -1235,7 +1277,22 @@ export function RiderStoreProvider({ children }) {
         setNearbyCaptains(capRes.data.captains || []);
         if (actRes.data.ride) {
           const mapped = mapServerRideToUi(actRes.data.ride);
+          lastLocationPacketAtRef.current = 0;
           setActiveRide(mapped);
+          setLiveCaptainLocation(
+            mapped.captainLocation
+              ? {
+                  location: { ltd: mapped.captainLocation.ltd, lng: mapped.captainLocation.lng },
+                  heading: mapped.captainLocation.heading || 0,
+                  accuracyM: mapped.captainLocation.accuracyM ?? null,
+                  distanceKm: null,
+                  distanceM: null,
+                  etaMin: null,
+                  progress: mapped.progress,
+                  updatedAt: Date.now(),
+                }
+              : null
+          );
           setPickup(mapped.pickup);
           if (mapped.category === 'daily') setDestination(mapped.destination);
           setRideCategory(mapped.category || 'daily');
@@ -1298,6 +1355,7 @@ export function RiderStoreProvider({ children }) {
     logoutRider,
     rider,
     setRider,
+    updateRiderProfile,
     savedPlaces,
     savePlace,
     deleteSavedPlace,

@@ -88,6 +88,14 @@ async function resolveCallPeer(rideId, socket) {
 }
 
 const gpsLogThrottle = new Map();
+const lastHeadingByCaptain = new Map();
+
+function isValidCoordPair(lat, lng) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
+    if (lat === 0 && lng === 0) return false; // reject Null Island emulator/browser glitches
+    return true;
+}
 
 async function broadcastCaptainLocation({
     captainId,
@@ -101,50 +109,61 @@ async function broadcastCaptainLocation({
 }) {
     const latNum = Number(ltd);
     const lngNum = Number(lng);
-    if (!captainId || !Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
+    if (!captainId || !isValidCoordPair(latNum, lngNum)) {
         return null;
     }
 
+    const capKey = String(captainId);
     const prevCaptain = await captainModel.findById(captainId).lean();
     const prevCoords =
         prevCaptain?.location?.ltd != null && prevCaptain?.location?.lng != null
             ? [prevCaptain.location.ltd, prevCaptain.location.lng]
             : null;
     const movedKm = prevCoords ? computeDistanceKm(prevCoords, [latNum, lngNum]) : 0;
+    const cachedHeading =
+        lastHeadingByCaptain.get(capKey) ??
+        (Number.isFinite(prevCaptain?.location?.heading) ? prevCaptain.location.heading : 0);
     const resolvedHeading =
         heading != null && Number.isFinite(Number(heading)) && Number(heading) > 0
             ? Math.round(Number(heading))
             : movedKm > 0.002
             ? Math.round(computeBearing(prevCoords, [latNum, lngNum]))
-            : 0;
+            : cachedHeading;
+    lastHeadingByCaptain.set(capKey, resolvedHeading);
+
+    const accNum = accuracy != null && Number.isFinite(Number(accuracy)) ? Math.round(Number(accuracy)) : null;
+    const nowMs = Date.now();
 
     await captainModel.findByIdAndUpdate(captainId, {
-        location: { ltd: latNum, lng: lngNum },
+        location: {
+            ltd: latNum,
+            lng: lngNum,
+            heading: resolvedHeading,
+            accuracyM: accNum,
+            updatedAt: new Date(nowMs),
+        },
         geoLocation: {
             type: 'Point',
             coordinates: [lngNum, latNum], // GeoJSON expects [lng, ltd]
         },
     });
 
-    const accNum = accuracy != null && Number.isFinite(Number(accuracy)) ? Math.round(Number(accuracy)) : null;
-
     // Always broadcast live fleet marker movement to connected riders (even before a ride is booked)
     if (io) {
         io.emit('captain-moved', {
-            captainId: String(captainId),
+            captainId: capKey,
             location: { ltd: latNum, lng: lngNum },
             heading: resolvedHeading,
             accuracyM: accNum,
             vehicleType: prevCaptain?.vehicle?.vehicleType || 'go',
-            updatedAt: Date.now(),
+            updatedAt: nowMs,
         });
     }
 
-    const nowMs = Date.now();
-    const lastLog = gpsLogThrottle.get(String(captainId)) || 0;
+    const lastLog = gpsLogThrottle.get(capKey) || 0;
     if (nowMs - lastLog > 10000) {
-        gpsLogThrottle.set(String(captainId), nowMs);
-        console.log(`[GPS] captain:${String(captainId).slice(-5)} -> ${latNum.toFixed(5)},${lngNum.toFixed(5)} (moved ${Math.round(movedKm * 1000)}m${accNum != null ? `, ±${accNum}m` : ''})`);
+        gpsLogThrottle.set(capKey, nowMs);
+        console.log(`[GPS] captain:${capKey.slice(-5)} -> ${latNum.toFixed(5)},${lngNum.toFixed(5)} (moved ${Math.round(movedKm * 1000)}m${accNum != null ? `, ±${accNum}m` : ''})`);
     }
 
     const activeRide =
@@ -257,25 +276,31 @@ function initializeSocket(server) {
                 await userModel.findByIdAndUpdate(authId, { socketId: socket.id });
             } else {
                 socket.join(`captain:${authId}`);
+                // Never force an intentionally Offline captain back Online on page reload
                 const cap = await captainModel.findByIdAndUpdate(
                     authId,
-                    { socketId: socket.id, status: 'active' },
+                    { socketId: socket.id },
                     { new: true }
                 );
-                socket.join('captains-online');
                 for (const room of socket.rooms) {
                     if (room.startsWith('captains-type:')) socket.leave(room);
                 }
-                const vType = canonicalVehicleType(cap?.vehicle?.vehicleType);
-                if (vType) socket.join(`captains-type:${vType}`);
-                if (cap?.location?.ltd != null && cap?.location?.lng != null && io) {
-                    io.emit('captain-moved', {
-                        captainId: String(authId),
-                        location: { ltd: cap.location.ltd, lng: cap.location.lng },
-                        heading: 0,
-                        vehicleType: cap.vehicle?.vehicleType || 'go',
-                        updatedAt: Date.now(),
-                    });
+                if (cap?.status === 'active') {
+                    socket.join('captains-online');
+                    const vType = canonicalVehicleType(cap.vehicle?.vehicleType);
+                    if (vType) socket.join(`captains-type:${vType}`);
+                    if (cap.location?.ltd != null && cap.location?.lng != null && io && isValidCoordPair(cap.location.ltd, cap.location.lng)) {
+                        io.emit('captain-moved', {
+                            captainId: String(authId),
+                            location: { ltd: cap.location.ltd, lng: cap.location.lng },
+                            heading: lastHeadingByCaptain.get(String(authId)) ?? cap.location.heading ?? 0,
+                            accuracyM: cap.location.accuracyM ?? null,
+                            vehicleType: cap.vehicle?.vehicleType || 'go',
+                            updatedAt: Date.now(),
+                        });
+                    }
+                } else {
+                    socket.leave('captains-online');
                 }
             }
         };
@@ -464,8 +489,38 @@ const syncCaptainVehicleRoom = (captainId, vehicleType) => {
             for (const room of s.rooms) {
                 if (room.startsWith('captains-type:')) s.leave(room);
             }
-            if (vType) s.join(`captains-type:${vType}`);
+            if (vType && s.rooms.has('captains-online')) s.join(`captains-type:${vType}`);
         }
+    }
+};
+
+const syncCaptainStatusRooms = (captainId, status, vehicleType, location = null) => {
+    if (!io || !captainId) return;
+    const vType = canonicalVehicleType(vehicleType);
+    for (const [, s] of io.sockets.sockets) {
+        if (s.authUser?.role === 'captain' && s.authUser.id === String(captainId)) {
+            for (const room of s.rooms) {
+                if (room.startsWith('captains-type:')) s.leave(room);
+            }
+            if (status === 'active') {
+                s.join('captains-online');
+                if (vType) s.join(`captains-type:${vType}`);
+            } else {
+                s.leave('captains-online');
+            }
+        }
+    }
+    if (status === 'active' && location?.ltd != null && location?.lng != null && isValidCoordPair(location.ltd, location.lng)) {
+        io.emit('captain-moved', {
+            captainId: String(captainId),
+            location: { ltd: location.ltd, lng: location.lng },
+            heading: lastHeadingByCaptain.get(String(captainId)) ?? location.heading ?? 0,
+            accuracyM: location.accuracyM ?? null,
+            vehicleType: vehicleType || 'go',
+            updatedAt: Date.now(),
+        });
+    } else if (status !== 'active') {
+        io.emit('captain-disconnected', { captainId: String(captainId) });
     }
 };
 
@@ -477,7 +532,9 @@ module.exports = {
     broadcastToCaptains,
     broadcastToCaptainsOfType,
     syncCaptainVehicleRoom,
+    syncCaptainStatusRooms,
     broadcastCaptainLocation,
+    isValidCoordPair,
     computeBearing,
     computeDistanceKm,
 };

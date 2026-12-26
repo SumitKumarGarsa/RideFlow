@@ -25,6 +25,11 @@ const captainSchema = new mongoose.Schema(
             trim: true,
             match: [/^\S+@\S+\.\S+$/, 'Please enter a valid email'],
         },
+        phone: {
+            type: String,
+            default: '',
+            trim: true,
+        },
         password: {
             type: String,
             required: true,
@@ -119,6 +124,9 @@ const captainSchema = new mongoose.Schema(
         location: {
             ltd: { type: Number },
             lng: { type: Number },
+            heading: { type: Number, default: 0 },
+            accuracyM: { type: Number, default: null },
+            updatedAt: { type: Date, default: null },
         },
         geoLocation: {
             type: {

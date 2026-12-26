@@ -49,7 +49,7 @@ export default function SignupPage() {
     <div className="min-h-screen flex items-center justify-center p-6 bg-[var(--bg)] text-[var(--ink)] rf-bg-grid">
       <div className="w-full max-w-md p-7 rounded-2xl rf-panel shadow-sheet space-y-5">
         <div>
-          <h1 className="text-[24px] font-extrabold tracking-[-0.03em]">Register as Captain</h1>
+          <h1 className="text-[24px] font-extrabold tracking-[-0.03em]">Register as Sarathi</h1>
           <p className="text-[13px] text-[var(--ink-muted)] mt-0.5">
             Step {step} of 2 · {step === 1 ? 'Your details' : 'Vehicle details'}
           </p>

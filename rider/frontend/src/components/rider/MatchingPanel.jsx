@@ -32,14 +32,14 @@ export default function MatchingPanel() {
             <span>Live request broadcasted</span>
           </div>
           <h2 className="text-[19px] font-extrabold text-[var(--ink)] tracking-[-0.02em] leading-tight">
-            Waiting for a captain
+            Waiting for a Sarathi
           </h2>
           <p className="text-[12px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
             {displayVehicleName} · Guaranteed {formatINR(activeRide?.fare || finalFare)}
             {rideCode ? ` · #${rideCode}` : ''}
           </p>
         </div>
-        <VehicleIcon type={displayVehicleId} className="w-16 h-10" />
+        <VehicleIcon type={displayVehicleId} className="w-20 h-14" />
       </div>
 
       <div className="w-full h-1.5 rounded-full bg-[var(--bg-stone)] overflow-hidden">
@@ -62,7 +62,7 @@ export default function MatchingPanel() {
         <div className="pt-2 border-t rf-divider flex items-center justify-between text-[11.5px]">
           <span className="inline-flex items-center gap-1.5 text-[var(--ink-muted)] font-medium">
             <ShieldCheck className="w-3.5 h-3.5 text-transit" />
-            Saved in MongoDB · waiting for driver
+            Saved in MongoDB · waiting for Sarathi
           </span>
           {rideOtp && (
             <span className="font-mono font-bold text-[var(--ink)] bg-[var(--bg)] border rf-divider px-2 py-0.5 rounded">
@@ -74,7 +74,7 @@ export default function MatchingPanel() {
 
       <button
         type="button"
-        onClick={() => cancelActiveOrSearch('Cancelled while waiting for captain')}
+        onClick={() => cancelActiveOrSearch('Cancelled while waiting for Sarathi')}
         className="w-full py-2.5 rounded-xl rf-btn-secondary text-[13px] font-semibold"
       >
         Cancel request
@@ -86,7 +86,7 @@ export default function MatchingPanel() {
         rel="noreferrer"
         className="text-center text-[11.5px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] inline-flex items-center justify-center gap-1"
       >
-        Open Driver Portal to accept <ExternalLink className="w-3 h-3" />
+        Open Sarathi Portal to accept <ExternalLink className="w-3 h-3" />
       </a>
     </div>
   );

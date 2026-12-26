@@ -79,7 +79,7 @@ export default function Start() {
         >
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--bg-stone)] border rf-divider text-[12px] font-semibold text-[var(--ink-soft)]">
             <span className="w-2 h-2 rounded-full bg-transit" />
-            {nearbyCaptains.length} captains online in Delhi NCR
+            {nearbyCaptains.length} Sarathis online in Delhi NCR
           </div>
 
           <h1 className="text-[40px] sm:text-[52px] font-extrabold tracking-[-0.04em] leading-[1.03] text-[var(--ink)]">
@@ -157,7 +157,7 @@ export default function Start() {
             />
             <div className="absolute bottom-4 left-4 rf-panel rounded-xl px-3.5 py-2.5 shadow-sheet z-[450] inline-flex items-center gap-2 text-[12px] font-bold">
               <Navigation className="w-3.5 h-3.5 text-transit" />
-              <span>{nearbyCaptains.length} live verified captains on map</span>
+              <span>{nearbyCaptains.length} live verified Sarathis on map</span>
             </div>
           </div>
         </motion.div>
@@ -187,7 +187,7 @@ export default function Start() {
                   className="p-4 rounded-xl bg-[var(--bg)] border rf-divider hover:border-[var(--ink)] transition-colors flex flex-col gap-3"
                 >
                   <div className="flex items-center justify-between">
-                    <VehicleIcon type={v.id} className="w-12 h-8" showBadge />
+                    <VehicleIcon type={v.id} className="w-16 h-11" showBadge />
                     <span className="text-[10.5px] font-bold text-transit tabular-nums">
                       {onlineCount} live
                     </span>
@@ -206,9 +206,9 @@ export default function Start() {
       <section className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-16">
         <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4">
           {[
-            { icon: Zap, title: 'Instant Dispatch', desc: 'Real-time Socket.IO dispatch straight to online captains in MongoDB.' },
+            { icon: Zap, title: 'Instant Dispatch', desc: 'Real-time Socket.IO dispatch straight to online Sarathis in MongoDB.' },
             { icon: Tag, title: 'Rentals & Outstation', desc: 'Book hourly packages (1–8 hrs) or intercity one-way & round-trip cabs.' },
-            { icon: ShieldCheck, title: 'Built-in Safety', desc: 'PIN start verification, live trip sharing, SOS logging, and woman-captain preference.' },
+            { icon: ShieldCheck, title: 'Built-in Safety', desc: 'PIN start verification, live trip sharing, SOS logging, and woman-Sarathi preference.' },
             { icon: Leaf, title: 'Transparent Pricing', desc: 'Itemized fare breakdowns, zero surge multipliers, and CO₂ tracking.' },
           ].map(({ icon: Icon, title, desc }) => (
             <div key={title} className="p-5 rounded-2xl border rf-divider bg-[var(--bg)] space-y-3">
@@ -233,7 +233,7 @@ export default function Start() {
             <Link to="/safety" className="hover:text-[var(--ink)]">Safety</Link>
             <Link to="/wallet" className="hover:text-[var(--ink)]">Wallet</Link>
             <a href={DRIVER_APP_URL} className="hover:text-[var(--ink)] inline-flex items-center gap-1">
-              <MapPin className="w-3.5 h-3.5" /> Driver Portal
+              <MapPin className="w-3.5 h-3.5" /> Sarathi Portal
             </a>
           </div>
         </div>

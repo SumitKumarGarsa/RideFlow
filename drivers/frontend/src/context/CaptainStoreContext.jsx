@@ -42,6 +42,7 @@ export function CaptainStoreProvider({ children }) {
   const gpsIntervalRef = useRef(null);
   const gpsRetryTimerRef = useRef(null);
   const lastHttpGpsRef = useRef(0);
+  const bestGpsFixRef = useRef({ accuracyM: Infinity, at: 0 });
   const captainStatusRef = useRef(null);
   const startWatchGpsRef = useRef(null);
   const activeRideIdRef = useRef(null);
@@ -466,6 +467,7 @@ export function CaptainStoreProvider({ children }) {
 
     s.on('connect', () => {
       s.emit('join');
+      lastHttpGpsRef.current = 0;
       if (captainStatusRef.current === 'active') {
         startWatchGpsRef.current?.(false);
       }
@@ -540,7 +542,6 @@ export function CaptainStoreProvider({ children }) {
     });
 
     s.on('ride-cancelled', ({ reason }) => {
-      stopGpsStream();
       setActiveRide(null);
       setChatMessages([]);
       toast(`Rider cancelled: ${reason || 'Cancelled'}`, 'danger');
@@ -586,7 +587,7 @@ export function CaptainStoreProvider({ children }) {
       const res = await captainApi.register(payload);
       setCaptainToken(res.data.token);
       setCaptain(res.data.captain);
-      toast('Captain account registered', 'transit');
+      toast('Sarathi account registered', 'transit');
       return res.data.captain;
     },
     [toast]
@@ -766,9 +767,28 @@ export function CaptainStoreProvider({ children }) {
     (position) => {
       if (!captain?._id) return;
       const { latitude, longitude, heading, accuracy } = position.coords;
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || (latitude === 0 && longitude === 0)) {
+        return;
+      }
       const accM = Number.isFinite(accuracy) ? Math.round(accuracy) : null;
       const now = Date.now();
-      setLivePos({ ltd: latitude, lng: longitude });
+
+      // Reject coarse cell-tower/Wi-Fi teleport fixes when we already have a fresh crisp GPS lock
+      const best = bestGpsFixRef.current;
+      const hasFreshFineFix = best.accuracyM <= 80 && now - best.at < 25000;
+      if (hasFreshFineFix && accM != null && accM > 150) {
+        return;
+      }
+      if (accM != null && (accM <= 80 || now - best.at >= 25000 || accM < best.accuracyM)) {
+        bestGpsFixRef.current = { accuracyM: accM, at: now };
+      }
+
+      const hdgNum = Number.isFinite(heading) && heading > 0 ? Math.round(heading) : null;
+      setLivePos((prev) => ({
+        ltd: latitude,
+        lng: longitude,
+        heading: hdgNum ?? prev?.heading ?? 0,
+      }));
       setGpsState({
         status: 'live',
         accuracyM: accM,
@@ -779,7 +799,7 @@ export function CaptainStoreProvider({ children }) {
       const payload = {
         userId: captain._id,
         location: { ltd: latitude, lng: longitude },
-        heading: Number.isFinite(heading) ? Math.round(heading) : null,
+        heading: hdgNum,
         accuracy: accM,
       };
 

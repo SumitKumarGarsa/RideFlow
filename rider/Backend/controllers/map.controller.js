@@ -74,6 +74,20 @@ module.exports.getRoute = async (req, res) => {
     }
 };
 
+module.exports.reverseGeocode = async (req, res) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
+    }
+    try {
+        const { lat, lng } = req.query;
+        const place = await mapService.reverseGeocode(lat, lng);
+        return res.status(200).json(place);
+    } catch (err) {
+        return res.status(400).json({ message: err.message || 'Unable to resolve address' });
+    }
+};
+
 module.exports.getProviderConfig = async (req, res) => {
     const mapsApiConfigured = mapService.isGoogleMapsConfigured();
     const telephonyConfigured = mapService.isTelephonyConfigured();

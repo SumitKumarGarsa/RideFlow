@@ -195,9 +195,19 @@ export default function CaptainMap() {
     if (fittedRideKeyRef.current !== fitKey) {
       fittedRideKeyRef.current = fitKey;
       const isDesktop = window.innerWidth >= 1024;
-      const pts = [pCoords];
-      if (activeRide.category !== 'rental') pts.push(dCoords);
-      if (activeRide.status === 'accepted' && livePos) pts.push([livePos.ltd, livePos.lng]);
+      const pts = [];
+      if (activeRide.status === 'accepted') {
+        pts.push(pCoords);
+        if (livePos) pts.push([livePos.ltd, livePos.lng]);
+        else if (activeRide.category !== 'rental') pts.push(dCoords);
+      } else if (activeRide.status === 'ongoing') {
+        if (livePos) pts.push([livePos.ltd, livePos.lng]);
+        else pts.push(pCoords);
+        if (activeRide.category !== 'rental') pts.push(dCoords);
+      } else {
+        pts.push(pCoords);
+        if (activeRide.category !== 'rental') pts.push(dCoords);
+      }
       if (pts.length >= 2) {
         const b = L.latLngBounds(pts);
         map.fitBounds(b, {
@@ -322,13 +332,21 @@ export default function CaptainMap() {
     const anim = animRef.current;
 
     if (!captainMarkerRef.current) {
+      const initHeading = Number.isFinite(livePos.heading) ? livePos.heading : anim.heading;
       captainMarkerRef.current = L.marker(target, {
-        icon: L.divIcon(buildVehicleDivIcon({ type: vehicleType, heading: anim.heading, isDark })),
+        icon: L.divIcon(buildVehicleDivIcon({ type: vehicleType, heading: initHeading, isDark })),
         zIndexOffset: 900,
       }).addTo(map);
       anim.pos = target;
+      anim.heading = initHeading;
       anim.isDark = isDark;
       anim.vehicleType = vehicleType;
+      // Immediately center on driver's real location (prevents staying stuck on Delhi fallback)
+      if (!activeRide && followMe) {
+        map.setView(target, 16, { animate: true });
+      } else if (followMe) {
+        panToVisibleCaptain(map, target);
+      }
       return;
     }
 
@@ -345,7 +363,10 @@ export default function CaptainMap() {
     if (distM < 0.5) return;
 
     const startHdg = anim.heading || 0;
-    const rawHdg = computeBearing(startPos, target);
+    const rawHdg =
+      Number.isFinite(livePos.heading) && livePos.heading > 0
+        ? livePos.heading
+        : computeBearing(startPos, target);
     const targetHdg = shortestAngle(startHdg, rawHdg);
     const duration = Math.min(1800, Math.max(650, distM * 18));
 
@@ -370,7 +391,7 @@ export default function CaptainMap() {
     if (followMe) {
       panToVisibleCaptain(map, target);
     }
-  }, [livePos?.ltd, livePos?.lng, vehicleType, isDark, followMe]);
+  }, [livePos?.ltd, livePos?.lng, livePos?.heading, vehicleType, isDark, followMe, activeRide]);
 
   return (
     <div className="relative w-full h-full">

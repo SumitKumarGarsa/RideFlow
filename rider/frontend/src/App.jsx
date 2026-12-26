@@ -20,7 +20,7 @@ function RedirectToDrivers() {
   }, []);
   return (
     <div className="min-h-screen flex items-center justify-center bg-[var(--bg)] text-[var(--ink-muted)] text-sm font-medium">
-      Redirecting to RideFlow Captain Portal…
+      Redirecting to RideFlow Sarathi Portal…
     </div>
   );
 }

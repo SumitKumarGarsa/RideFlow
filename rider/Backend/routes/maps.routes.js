@@ -32,6 +32,13 @@ router.get('/route',
     mapController.getRoute
 );
 
+router.get('/reverse',
+    authMiddleware.authAny,
+    query('lat').isFloat({ min: -90, max: 90 }).withMessage('Invalid lat'),
+    query('lng').isFloat({ min: -180, max: 180 }).withMessage('Invalid lng'),
+    mapController.reverseGeocode
+);
+
 router.get('/config', mapController.getProviderConfig);
 
 module.exports = router;

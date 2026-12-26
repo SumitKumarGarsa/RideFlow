@@ -161,7 +161,7 @@ export default function VehicleSelectPanel() {
               }`}
             >
               <div className="w-12 flex items-center justify-center shrink-0">
-                <VehicleIcon type={v.id} className="w-12 h-8" showBadge />
+                <VehicleIcon type={v.id} className="w-14 h-10" showBadge />
               </div>
 
               <div className="flex-1 min-w-0">
@@ -461,7 +461,7 @@ export default function VehicleSelectPanel() {
               {[
                 { key: 'quietRide', label: 'Quiet ride', icon: VolumeX },
                 { key: 'acOn', label: 'AC on', icon: Snowflake },
-                { key: 'femalePreferred', label: 'Woman captain', icon: Shield },
+                { key: 'femalePreferred', label: 'Woman Sarathi', icon: Shield },
                 { key: 'petFriendly', label: 'Pet friendly', icon: PawPrint },
               ].map(({ key, label, icon: Icon }) => {
                 const active = preferences[key];
@@ -531,7 +531,7 @@ export default function VehicleSelectPanel() {
               )}
               {selectedQuote.breakdown.driverAllowance > 0 && (
                 <div className="flex justify-between text-[var(--ink-soft)]">
-                  <span>Driver allowance</span>
+                  <span>Sarathi allowance</span>
                   <span>{formatINR(selectedQuote.breakdown.driverAllowance)}</span>
                 </div>
               )}

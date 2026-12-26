@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink, Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Wallet, History, Car, Sun, Moon, LogOut } from 'lucide-react';
+import { LayoutDashboard, Wallet, History, UserCog, Sun, Moon, LogOut } from 'lucide-react';
 import { useCaptainStore } from '../context/CaptainStoreContext';
 import { RIDER_APP_URL } from '../services/api';
 
@@ -8,13 +8,14 @@ const NAV = [
   { to: '/home', label: 'Dispatch', icon: LayoutDashboard },
   { to: '/earnings', label: 'Earnings', icon: Wallet },
   { to: '/trips', label: 'Trips', icon: History },
-  { to: '/vehicle', label: 'Vehicle', icon: Car },
+  { to: '/profile', label: 'Profile', icon: UserCog, matchPaths: ['/profile', '/vehicle'] },
 ];
 
 export default function CaptainLayout({ children, fullBleed = false }) {
   const { captain, theme, toggleTheme, toggleOnlineStatus, dbConnected, toasts, logout } = useCaptainStore();
   const location = useLocation();
   const isOnline = captain?.status === 'active';
+  const initials = `${captain?.fullname?.firstname?.[0] || ''}${captain?.fullname?.lastname?.[0] || ''}`.toUpperCase() || 'C';
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] flex flex-col">
@@ -30,15 +31,15 @@ export default function CaptainLayout({ children, fullBleed = false }) {
             </div>
             <div className="flex items-center gap-1.5">
               <span className="font-extrabold tracking-[-0.03em] text-[16px]">RideFlow</span>
-              <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--bg-stone)] border rf-divider text-[var(--ink-soft)]">
-                Captain
+              <span className="hidden sm:inline text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--bg-stone)] border rf-divider text-[var(--ink-soft)]">
+                Sarathi
               </span>
             </div>
           </Link>
 
           <nav className="hidden md:flex items-center gap-1">
-            {NAV.map(({ to, label, icon: Icon }) => {
-              const active = location.pathname === to;
+            {NAV.map(({ to, label, icon: Icon, matchPaths }) => {
+              const active = matchPaths ? matchPaths.includes(location.pathname) : location.pathname === to;
               return (
                 <NavLink
                   key={to}
@@ -101,6 +102,22 @@ export default function CaptainLayout({ children, fullBleed = false }) {
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
 
+          {captain && (
+            <Link
+              to="/profile"
+              title="Edit Sarathi profile & vehicle"
+              aria-label="Edit Sarathi profile"
+              className="h-8 pl-1 pr-2 rounded-full rf-btn-secondary inline-flex items-center gap-1.5 text-[12px] font-semibold"
+            >
+              <span className="w-6 h-6 rounded-full bg-[var(--ink)] text-[var(--bg)] flex items-center justify-center text-[10px] font-bold">
+                {initials}
+              </span>
+              <span className="hidden sm:inline max-w-[82px] truncate">
+                {captain.fullname?.firstname || 'Profile'}
+              </span>
+            </Link>
+          )}
+
           <button
             type="button"
             onClick={logout}
@@ -141,25 +158,23 @@ export default function CaptainLayout({ children, fullBleed = false }) {
         {children}
       </main>
 
-      {!fullBleed && (
-        <nav className="md:hidden fixed bottom-0 inset-x-0 h-16 z-[600] rf-panel border-b-0 border-x-0 flex items-center justify-around">
-          {NAV.map(({ to, label, icon: Icon }) => {
-            const active = location.pathname === to;
-            return (
-              <NavLink
-                key={to}
-                to={to}
-                className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
-                  active ? 'text-[var(--ink)]' : 'text-[var(--ink-muted)]'
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                {label}
-              </NavLink>
-            );
-          })}
-        </nav>
-      )}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 h-16 z-[600] rf-panel border-b-0 border-x-0 flex items-center justify-around">
+        {NAV.map(({ to, label, icon: Icon, matchPaths }) => {
+          const active = matchPaths ? matchPaths.includes(location.pathname) : location.pathname === to;
+          return (
+            <NavLink
+              key={to}
+              to={to}
+              className={`flex flex-col items-center gap-1 text-[10px] font-semibold ${
+                active ? 'text-[var(--ink)]' : 'text-[var(--ink-muted)]'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              {label}
+            </NavLink>
+          );
+        })}
+      </nav>
     </div>
   );
 }

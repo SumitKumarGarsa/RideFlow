@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
   CheckCircle2,
   MapPin,
@@ -100,9 +101,9 @@ export default function HomePage() {
         <CaptainMap />
       </div>
 
-      {/* Left Floating Dispatch Workbench */}
-      <div className="fixed inset-x-0 bottom-0 z-[520] lg:inset-x-auto lg:bottom-auto lg:left-6 lg:top-20 lg:w-[410px] pointer-events-none">
-        <div className="pointer-events-auto rf-panel shadow-sheet rounded-t-[26px] lg:rounded-2xl max-h-[82vh] lg:max-h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden">
+      {/* Left Floating Dispatch Workbench (sits cleanly above mobile bottom nav) */}
+      <div className="fixed inset-x-0 bottom-16 z-[520] lg:inset-x-auto lg:bottom-auto lg:left-6 lg:top-20 lg:w-[410px] pointer-events-none">
+        <div className="pointer-events-auto rf-panel shadow-sheet rounded-t-[26px] lg:rounded-2xl max-h-[calc(82vh-4rem)] lg:max-h-[calc(100vh-6.5rem)] flex flex-col overflow-hidden">
           {activeRide && !detailsExpanded ? (
             /* MINIMIZED ACTIVE RIDE BAR — keeps map wide open after accepting */
             <div className="px-4 pt-2 pb-4 space-y-2.5">
@@ -234,9 +235,29 @@ export default function HomePage() {
                 <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
                   {captain?.vehicle?.model} · {captain?.vehicle?.plate}
                 </div>
-                <h1 className="text-[20px] font-extrabold tracking-[-0.025em]">
-                  {captain?.fullname?.firstname} {captain?.fullname?.lastname}
+                <h1 className="text-[20px] font-extrabold tracking-[-0.025em] flex items-center gap-2 flex-wrap">
+                  <span>{captain?.fullname?.firstname} {captain?.fullname?.lastname}</span>
+                  <Link
+                    to="/profile"
+                    className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-stone)] border rf-divider text-[var(--ink-soft)] hover:text-[var(--ink)]"
+                  >
+                    Edit profile
+                  </Link>
                 </h1>
+                {isOnline && gpsBadge && (
+                  <div
+                    className={`mt-0.5 inline-flex items-center gap-1.5 text-[11px] font-semibold tabular-nums ${
+                      gpsBlocked ? 'text-danger' : 'text-transit'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        gpsBlocked ? 'bg-danger' : 'bg-transit animate-pulse'
+                      }`}
+                    />
+                    {gpsBadge}
+                  </div>
+                )}
               </div>
               <div className="text-right tabular-nums">
                 <div className="text-[10.5px] font-bold uppercase text-[var(--ink-muted)]">Today</div>
@@ -245,6 +266,17 @@ export default function HomePage() {
                 </div>
               </div>
             </div>
+
+            {isOnline && gpsBlocked && gpsState?.message && (
+              <div className="px-3 py-2 rounded-xl bg-danger-light text-danger border border-danger-border dark:bg-[#2A1515] dark:text-[#FCA5A5] dark:border-[#5C2424] text-[11px] font-semibold leading-snug">
+                {gpsState.message}
+                {gpsState.status === 'blocked-http' && (
+                  <div className="mt-1 font-mono text-[10px] opacity-90">
+                    Add {window.location.origin} in chrome://flags/#unsafely-treat-insecure-origin-as-secure
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* ACTIVE TRIP VIEW */}
             {activeRide ? (

@@ -105,7 +105,29 @@ test('auth, security, wallet, paylater, and full non-auto-completing ride lifecy
     const badRole = await req('GET', '/captains/profile', { token: riderToken });
     assert.equal(badRole.status, 403);
 
-    // 6. Rider wallet top-up + saved places
+    // 6. Rider profile edit (persists in MongoDB, validates email) + wallet top-up
+    const badProfileEmail = await req('PATCH', '/users/profile', {
+        token: riderToken,
+        body: { email: 'not-an-email' },
+    });
+    assert.equal(badProfileEmail.status, 400);
+
+    const riderEdit = await req('PATCH', '/users/profile', {
+        token: riderToken,
+        body: { fullname: { firstname: 'Anurag', lastname: 'K.' }, phone: '+91 98765 43210' },
+    });
+    assert.equal(riderEdit.status, 200);
+    assert.equal(riderEdit.data.user.fullname.lastname, 'K.');
+    assert.equal(riderEdit.data.user.phone, '+91 98765 43210');
+
+    const capEdit = await req('PATCH', '/captains/profile', {
+        token: cap1Token,
+        body: { fullname: { firstname: 'Rajesh', lastname: 'Verma' }, phone: '+91 90000 11111' },
+    });
+    assert.equal(capEdit.status, 200);
+    assert.equal(capEdit.data.captain.fullname.lastname, 'Verma');
+    assert.equal(capEdit.data.captain.phone, '+91 90000 11111');
+
     const topup = await req('POST', '/users/wallet/topup', {
         token: riderToken,
         body: { amount: 200 },
@@ -442,6 +464,25 @@ test('JWT-authenticated Socket.IO broadcasts GPS, rejects unauth sockets, relays
             vehicle: { model: 'Splendor', color: 'Black', plate: 'DL05MT5555', capacity: 1, vehicleType: 'moto' },
         },
     });
+    // Explicitly go Online (syncPresence must NOT force offline captains online!)
+    await req('PATCH', '/captains/status', { token: regMotoCap.data.token, body: { status: 'active' } });
+    await req('PATCH', '/captains/status', { token: regCap.data.token, body: { status: 'active' } });
+
+    // Public nearby-captains endpoint must NOT leak sensitive private fields
+    const nearbyPub = await req('GET', '/rides/captains-nearby');
+    assert.equal(nearbyPub.status, 200);
+    assert.ok(nearbyPub.data.captains.length >= 2);
+    for (const c of nearbyPub.data.captains) {
+        assert.equal(c.email, undefined, 'nearby captains must not leak email');
+        assert.equal(c.documents, undefined, 'nearby captains must not leak documents');
+        assert.equal(c.payouts, undefined, 'nearby captains must not leak payouts');
+        assert.equal(c.socketId, undefined, 'nearby captains must not leak socketId');
+    }
+
+    // Reverse geocoding endpoint validation
+    const badReverse = await req('GET', '/maps/reverse?lat=999&lng=77.2', { token: regRider.data.token });
+    assert.equal(badReverse.status, 400);
+
     const motoSocket = ioClient(baseUrl, { transports: ['websocket'], auth: { token: regMotoCap.data.token } });
     const goPreviewSocket = ioClient(baseUrl, { transports: ['websocket'], auth: { token: regCap.data.token } });
     await Promise.all([
@@ -556,6 +597,12 @@ test('JWT-authenticated Socket.IO broadcasts GPS, rejects unauth sockets, relays
         body: { location: { ltd: 999, lng: 77.22 } },
     });
     assert.equal(badHttpGps.status, 400, 'out-of-range latitude must return 400');
+
+    const nullIslandGps = await req('PATCH', '/captains/location', {
+        token: regCap.data.token,
+        body: { location: { ltd: 0, lng: 0 } },
+    });
+    assert.equal(nullIslandGps.status, 400, 'Null Island (0,0) coordinates must return 400');
 
     const riderHttpGps = await req('PATCH', '/captains/location', {
         token: regRider.data.token,

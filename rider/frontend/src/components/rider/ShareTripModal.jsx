@@ -43,7 +43,7 @@ export default function ShareTripModal({ onClose }) {
         </div>
 
         <p className="text-[12.5px] text-[var(--ink-muted)] leading-relaxed">
-          Anyone with this link can follow your live route, captain details, plate{' '}
+          Anyone with this link can follow your live route, Sarathi details, plate{' '}
           <span className="font-mono font-bold text-[var(--ink)]">{activeRide?.vehicle?.plate}</span>, and ETA.
         </p>
 

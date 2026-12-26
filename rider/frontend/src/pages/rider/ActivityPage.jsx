@@ -163,7 +163,7 @@ export default function ActivityPage() {
               >
                 <div className="flex items-start gap-3.5 min-w-0">
                   <div className="w-14 h-12 rounded-xl bg-[var(--bg-stone)] border rf-divider flex items-center justify-center shrink-0">
-                    <VehicleIcon type={trip.vehicleId} className="w-11 h-7" />
+                    <VehicleIcon type={trip.vehicleId} className="w-14 h-10" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">

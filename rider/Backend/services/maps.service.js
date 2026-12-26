@@ -214,6 +214,70 @@ module.exports.getAutoCompleteSuggestions = async (input) => {
     throw new Error('Unable to fetch suggestions');
 };
 
+module.exports.reverseGeocode = async (lat, lng) => {
+    const latNum = Number(lat);
+    const lngNum = Number(lng);
+    if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
+        throw new Error('Invalid coordinates');
+    }
+    const fallbackLabel = {
+        name: 'Current Location',
+        address: `${latNum.toFixed(5)}, ${lngNum.toFixed(5)}`,
+        area: 'GPS Pin',
+        coords: [latNum, lngNum],
+    };
+
+    if (isGoogleMapsConfigured()) {
+        try {
+            const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${latNum},${lngNum}&key=${process.env.GOOGLE_MAPS_API}`;
+            const res = await axios.get(url, { timeout: 4000 });
+            const first = res.data?.results?.[0];
+            if (res.data?.status === 'OK' && first) {
+                const parts = String(first.formatted_address || '').split(',');
+                return {
+                    name: parts[0]?.trim() || 'Current Location',
+                    address: first.formatted_address,
+                    area: parts[1]?.trim() || 'GPS Pin',
+                    coords: [latNum, lngNum],
+                };
+            }
+        } catch {
+            // fall through to OSM Nominatim
+        }
+    }
+
+    try {
+        const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latNum}&lon=${lngNum}&zoom=17&addressdetails=1`;
+        const res = await axios.get(url, {
+            timeout: 3500,
+            headers: { 'User-Agent': 'RideFlow-App/1.0' },
+        });
+        const data = res.data;
+        if (data?.display_name) {
+            const addr = data.address || {};
+            const name =
+                data.name ||
+                addr.road ||
+                addr.neighbourhood ||
+                addr.suburb ||
+                addr.city_district ||
+                addr.city ||
+                addr.town ||
+                'Current Location';
+            const area = addr.suburb || addr.city || addr.town || addr.county || addr.state || 'GPS Pin';
+            return {
+                name,
+                address: data.display_name,
+                area,
+                coords: [latNum, lngNum],
+            };
+        }
+    } catch {
+        // graceful fallback to raw GPS coords
+    }
+    return fallbackLabel;
+};
+
 module.exports.getCaptainsInTheRadius = async (ltd, lng, radiusKm = 5) => {
     const latNum = Number(ltd);
     const lngNum = Number(lng);
@@ -221,8 +285,9 @@ module.exports.getCaptainsInTheRadius = async (ltd, lng, radiusKm = 5) => {
         return [];
     }
 
-    // Proper GeoJSON [lng, ltd] order with 2dsphere index
+    // Proper GeoJSON [lng, ltd] order with 2dsphere index — active captains only
     return captainModel.find({
+        status: 'active',
         geoLocation: {
             $geoWithin: {
                 $centerSphere: [[lngNum, latNum], radiusKm / 6371],

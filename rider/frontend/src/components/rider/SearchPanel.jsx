@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { PLACES, RENTAL_PACKAGES, OUTSTATION_DESTINATIONS } from '../../data/catalog';
 import { useRiderStore } from '../../context/RiderStoreContext';
+import { riderApi, getStoredRiderToken } from '../../services/api';
 import VehicleIcon from './VehicleIcon';
 import { formatINR } from '../../utils/fareEngine';
 
@@ -80,6 +81,7 @@ export default function SearchPanel() {
   const [pickupQuery, setPickupQuery] = useState(pickup?.name || '');
   const [destQuery, setDestQuery] = useState(destination?.name || '');
   const [stopQueries, setStopQueries] = useState({});
+  const [locatingGps, setLocatingGps] = useState(false);
   const [showSchedulePicker, setShowSchedulePicker] = useState(false);
   const [scheduleDate, setScheduleDate] = useState(() => {
     const d = new Date(Date.now() + 2 * 3600 * 1000);
@@ -165,6 +167,48 @@ export default function SearchPanel() {
     setActiveField(null);
   };
 
+  const handleUseCurrentGps = () => {
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      toast(`GPS blocked on plain HTTP (${window.location.origin}). Enable HTTPS or Chrome flag.`, 'danger');
+      return;
+    }
+    if (!navigator.geolocation) {
+      toast('Geolocation is not supported in this browser', 'danger');
+      return;
+    }
+    setLocatingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        let place = {
+          id: `gps-${Date.now()}`,
+          name: 'Current Location',
+          address: `${latitude.toFixed(5)}, ${longitude.toFixed(5)} · GPS Fix`,
+          area: 'GPS Pin',
+          coords: [latitude, longitude],
+        };
+        if (getStoredRiderToken()) {
+          try {
+            const res = await riderApi.reverseGeocode(latitude, longitude);
+            if (res.data?.name) place = { ...place, ...res.data, coords: [latitude, longitude] };
+          } catch {
+            // keep coordinates cleanly
+          }
+        }
+        setPickup(place);
+        setPickupQuery(place.name);
+        setActiveField(rideCategory === 'daily' && !destination ? 'destination' : null);
+        setLocatingGps(false);
+        toast('Pickup set to your live GPS location', 'transit');
+      },
+      (err) => {
+        setLocatingGps(false);
+        toast(err.message || 'Could not get current location', 'danger');
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    );
+  };
+
   const applySchedule = () => {
     const d = new Date(`${scheduleDate}T${scheduleTime}`);
     const label = d.toLocaleString('en-IN', {
@@ -215,7 +259,7 @@ export default function SearchPanel() {
               ? 'Guaranteed fixed fares across Delhi NCR.'
               : rideCategory === 'rental'
               ? 'Keep one cab for multiple stops by the hour.'
-              : 'Reliable intercity trips with clear driver allowance.'}
+              : 'Reliable intercity trips with clear Sarathi allowance.'}
           </p>
         </div>
 
@@ -490,6 +534,26 @@ export default function SearchPanel() {
               </div>
             </div>
             <div className="max-h-52 overflow-y-auto divide-y rf-divider">
+              {activeField === 'pickup' && (
+                <button
+                  type="button"
+                  onClick={handleUseCurrentGps}
+                  disabled={locatingGps}
+                  className="w-full px-3.5 py-2.5 flex items-center gap-3 text-left bg-transit-light/40 hover:bg-transit-light/70 transition-colors"
+                >
+                  <div className="w-8 h-8 rounded-lg bg-transit text-white flex items-center justify-center shrink-0">
+                    <Crosshair className={`w-4 h-4 ${locatingGps ? 'animate-spin' : ''}`} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-bold text-transit">
+                      {locatingGps ? 'Detecting GPS location…' : 'Use my current GPS location'}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                      Real-time device coordinates
+                    </div>
+                  </div>
+                </button>
+              )}
               {suggestions.length === 0 ? (
                 <div className="px-4 py-5 text-center text-[12.5px] text-[var(--ink-muted)]">
                   No match found. Try “Airport”, “CP”, “CyberHub”, or pin on map.
@@ -742,7 +806,7 @@ export default function SearchPanel() {
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1.5">
-                    <VehicleIcon type={v.id} className="w-10 h-6" />
+                    <VehicleIcon type={v.id} className="w-12 h-9" />
                     <span className="text-[10px] font-bold text-[var(--ink-muted)] tabular-nums">
                       {v.etaMin}m
                     </span>

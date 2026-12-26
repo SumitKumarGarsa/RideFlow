@@ -275,8 +275,21 @@ module.exports.rateRide = async (req, res, next) => {
 
 module.exports.getNearbyCaptains = async (req, res, next) => {
     try {
+        // Strictly project non-sensitive public fields (never leak email, documents, payouts, or socketId)
         const captains = await captainModel
-            .find({ status: 'active' }, { password: 0 })
+            .find(
+                { status: 'active' },
+                {
+                    _id: 1,
+                    'fullname.firstname': 1,
+                    vehicle: 1,
+                    location: 1,
+                    geoLocation: 1,
+                    status: 1,
+                    rating: 1,
+                    updatedAt: 1,
+                }
+            )
             .limit(20)
             .lean();
         return res.status(200).json({ captains });

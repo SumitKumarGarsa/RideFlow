@@ -114,7 +114,7 @@ export default function ReceiptDrawer({ trip, onClose }) {
           )}
           {trip.tip > 0 && (
             <div className="flex justify-between text-[var(--ink-soft)]">
-              <span>Captain tip</span>
+              <span>Sarathi tip</span>
               <span>+{formatINR(trip.tip)}</span>
             </div>
           )}

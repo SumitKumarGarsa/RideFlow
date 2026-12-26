@@ -64,9 +64,9 @@ export default function ActiveRidePanel({
             />
             <span className={isOngoing ? 'text-[var(--ink-soft)]' : 'text-transit'}>
               {isArriving
-                ? 'Captain on the way'
+                ? 'Sarathi on the way'
                 : isArrived
-                ? 'Captain arrived'
+                ? 'Sarathi arrived'
                 : isOngoing
                 ? 'Trip in progress'
                 : 'Trip completed'}
@@ -88,7 +88,7 @@ export default function ActiveRidePanel({
           {liveCaptainLocation?.offline && (isArriving || isOngoing) ? (
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-signal mt-0.5">
               <Radio className="w-3 h-3" />
-              <span>Captain reconnecting · keeping last live GPS</span>
+              <span>Sarathi reconnecting · keeping last live GPS</span>
             </div>
           ) : distText && (isArriving || isOngoing) ? (
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-transit mt-0.5 tabular-nums">
@@ -153,7 +153,7 @@ export default function ActiveRidePanel({
         </div>
 
         <div className="text-right shrink-0 flex flex-col items-end gap-1">
-          <VehicleIcon type={activeRide.vehicleId} className="w-12 h-7" />
+          <VehicleIcon type={activeRide.vehicleId} className="w-14 h-10" />
           <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-[var(--bg)] border rf-divider text-[var(--ink)]">
             {activeRide.vehicle?.plate}
           </span>

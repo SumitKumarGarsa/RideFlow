@@ -44,7 +44,7 @@ export default function LoginPage() {
                 <path d="M12 16l4-5" />
               </svg>
             </div>
-            <span className="font-extrabold text-[17px] tracking-[-0.03em]">RideFlow Captain</span>
+            <span className="font-extrabold text-[17px] tracking-[-0.03em]">RideFlow Sarathi</span>
           </div>
           <a href={RIDER_APP_URL} className="text-[12.5px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)]">
             Rider App →
@@ -53,9 +53,9 @@ export default function LoginPage() {
 
         <div className="w-full max-w-sm mx-auto py-8 space-y-6">
           <div>
-            <h1 className="text-[28px] font-extrabold tracking-[-0.035em]">Captain Sign In</h1>
+            <h1 className="text-[28px] font-extrabold tracking-[-0.035em]">Sarathi Sign In</h1>
             <p className="text-[13.5px] text-[var(--ink-muted)] mt-1">
-              Sign in with your registered captain account.
+              Sign in with your registered Sarathi account.
             </p>
           </div>
 
@@ -81,7 +81,7 @@ export default function LoginPage() {
                 spellCheck={false}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="captain@example.com"
+                placeholder="sarathi@example.com"
                 className="rf-input w-full px-3.5 py-3 rounded-xl text-[13.5px]"
               />
             </div>
@@ -121,7 +121,7 @@ export default function LoginPage() {
           </form>
 
           <p className="text-[13px] text-[var(--ink-muted)] text-center">
-            New driver?{' '}
+            New Sarathi?{' '}
             <Link to="/signup" className="font-bold text-[var(--ink)] hover:underline">
               Register your vehicle
             </Link>
@@ -135,7 +135,7 @@ export default function LoginPage() {
 
       <div className="hidden lg:flex flex-col justify-between p-14 bg-[var(--bg-stone)] border-l rf-divider rf-bg-grid">
         <div className="text-[12px] font-bold uppercase tracking-[0.08em] text-transit">
-          Driver Partner Portal
+          Sarathi Partner Portal
         </div>
         <div className="space-y-5 max-w-md">
           <h2 className="text-[36px] font-extrabold tracking-[-0.035em] leading-[1.08]">

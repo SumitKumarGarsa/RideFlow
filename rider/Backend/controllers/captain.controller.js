@@ -5,7 +5,7 @@ const captainService = require('../services/captain.service');
 const rideService = require('../services/ride.service');
 const blacklistTokenModel = require('../models/blacklistToken.model');
 const { extractToken } = require('../middlewares/auth.middleware');
-const { sendToUser, syncCaptainVehicleRoom, broadcastCaptainLocation } = require('../socket');
+const { sendToUser, syncCaptainVehicleRoom, syncCaptainStatusRooms, broadcastCaptainLocation, isValidCoordPair } = require('../socket');
 const { expandVehicleTypes } = require('../utils/vehicleTypes');
 
 const COOKIE_OPTS = {
@@ -87,9 +87,31 @@ module.exports.updateCaptainProfile = async (req, res, next) => {
         const captain = await captainModel.findById(req.captain._id);
         if (!captain) return res.status(404).json({ message: 'Captain not found' });
 
-        const { fullname, vehicle } = req.body;
-        if (fullname?.firstname) captain.fullname.firstname = String(fullname.firstname).trim();
+        const { fullname, email, phone, vehicle } = req.body;
+        if (fullname?.firstname !== undefined) {
+            const first = String(fullname.firstname || '').trim();
+            if (first.length < 2) {
+                return res.status(400).json({ message: 'First name must be at least 2 characters long' });
+            }
+            captain.fullname.firstname = first;
+        }
         if (typeof fullname?.lastname === 'string') captain.fullname.lastname = fullname.lastname.trim();
+        if (email !== undefined) {
+            const normalizedEmail = String(email || '').toLowerCase().trim();
+            if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
+                return res.status(400).json({ message: 'Please enter a valid email address' });
+            }
+            if (normalizedEmail !== captain.email) {
+                const exists = await captainModel.findOne({ email: normalizedEmail, _id: { $ne: captain._id } });
+                if (exists) {
+                    return res.status(409).json({ message: 'Email is already in use by another captain' });
+                }
+                captain.email = normalizedEmail;
+            }
+        }
+        if (phone !== undefined) {
+            captain.phone = String(phone || '').trim().slice(0, 20);
+        }
         if (vehicle) {
             const allowedTypes = ['moto', 'motorcycle', 'auto', 'ev', 'go', 'car', 'premier', 'xl'];
             if (vehicle.model) captain.vehicle.model = String(vehicle.model).trim();
@@ -125,6 +147,7 @@ module.exports.updateCaptainStatus = async (req, res, next) => {
             { status },
             { new: true }
         );
+        syncCaptainStatusRooms(captain._id, status, captain.vehicle?.vehicleType, captain.location);
         return res.status(200).json({ captain: captain.toSafeJSON() });
     } catch (err) {
         return next(err);
@@ -138,6 +161,9 @@ module.exports.updateCaptainLocation = async (req, res, next) => {
             return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
         }
         const { location, heading, accuracy, progress } = req.body || {};
+        if (!isValidCoordPair(Number(location.ltd), Number(location.lng))) {
+            return res.status(400).json({ message: 'Invalid GPS coordinates' });
+        }
         const payload = await broadcastCaptainLocation({
             captainId: req.captain._id,
             ltd: location.ltd,

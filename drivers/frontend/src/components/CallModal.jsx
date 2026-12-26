@@ -1,7 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Phone, PhoneOff, Mic, MicOff, ShieldCheck, Circle, Square, Download } from 'lucide-react';
+import { Phone, PhoneOff, Mic, MicOff, ShieldCheck, Circle, Square, Download, Music, Volume2, VolumeX } from 'lucide-react';
 import { useCaptainStore } from '../context/CaptainStoreContext';
-import { startRingback, startRingtone, stopCallTone, resumeCallTone } from '../utils/callAudio';
+import {
+  startRingback,
+  startRingtone,
+  stopCallTone,
+  resumeCallTone,
+  setCallerTuneMuted,
+  isCallerTuneMuted,
+} from '../utils/callAudio';
 
 function formatElapsed(sec) {
   const m = Math.floor(sec / 60).toString().padStart(2, '0');
@@ -24,6 +31,7 @@ export default function CallModal() {
     remoteAudioRef,
   } = useCaptainStore();
   const [elapsed, setElapsed] = useState(0);
+  const [tuneMuted, setTuneMuted] = useState(() => isCallerTuneMuted());
 
   useEffect(() => {
     if (callState?.status !== 'connected') {
@@ -34,10 +42,10 @@ export default function CallModal() {
     return () => clearInterval(id);
   }, [callState?.status]);
 
-  // Real ringback (outgoing) & ringtone + vibration (incoming)
+  // RideFlow branded caller tune (outgoing) & clear ringtone + vibration (incoming)
   useEffect(() => {
     if (callState?.status === 'calling') {
-      startRingback();
+      startRingback({ targetRole: 'rider' });
     } else if (callState?.status === 'incoming') {
       startRingtone();
     } else {
@@ -45,6 +53,12 @@ export default function CallModal() {
     }
     return () => stopCallTone();
   }, [callState?.status]);
+
+  const toggleTuneMute = () => {
+    const next = !tuneMuted;
+    setTuneMuted(next);
+    setCallerTuneMuted(next);
+  };
 
   if (!callState && !lastCallRecording) return null;
 
@@ -130,11 +144,22 @@ export default function CallModal() {
             {isIncoming
               ? 'Incoming masked voice call…'
               : callState.status === 'calling'
-              ? 'Calling rider…'
+              ? 'Connecting to rider…'
               : isConnected
               ? `Connected · ${formatElapsed(elapsed)}`
               : callState.error || 'Call ended'}
           </p>
+          {callState.status === 'calling' && (
+            <button
+              type="button"
+              onClick={toggleTuneMute}
+              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-transit-light text-transit border border-transit-border text-[11px] font-semibold hover:opacity-90"
+            >
+              <Music className={`w-3 h-3 ${tuneMuted ? 'opacity-50' : 'animate-pulse'}`} />
+              <span>{tuneMuted ? 'Caller tune muted' : 'RideFlow caller tune'}</span>
+              {tuneMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+            </button>
+          )}
         </div>
 
         <audio ref={remoteAudioRef} autoPlay className="hidden" />

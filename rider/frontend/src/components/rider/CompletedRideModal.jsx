@@ -21,7 +21,7 @@ export default function CompletedRideModal() {
   };
 
   const copyReceipt = () => {
-    const txt = `RideFlow Receipt #${activeRide.id}\n${activeRide.pickup?.name} -> ${activeRide.destination?.name}\nCaptain: ${activeRide.captain?.name} (${activeRide.vehicle?.plate})\nTotal: ${formatINR(activeRide.fare + tip)}`;
+    const txt = `RideFlow Receipt #${activeRide.id}\n${activeRide.pickup?.name} -> ${activeRide.destination?.name}\nSarathi: ${activeRide.captain?.name} (${activeRide.vehicle?.plate})\nTotal: ${formatINR(activeRide.fare + tip)}`;
     navigator.clipboard?.writeText(txt).catch(() => {});
     toast('Receipt copied to clipboard', 'transit');
   };
@@ -68,7 +68,7 @@ export default function CompletedRideModal() {
           )}
           {tip > 0 && (
             <div className="flex items-center justify-between text-[var(--ink-soft)]">
-              <span>Captain tip</span>
+              <span>Sarathi tip</span>
               <span className="font-semibold text-[var(--ink)]">+{formatINR(tip)}</span>
             </div>
           )}
@@ -153,7 +153,7 @@ export default function CompletedRideModal() {
           {/* Tip Captain */}
           <div className="pt-2">
             <div className="text-[11.5px] font-bold text-[var(--ink-soft)] mb-2 text-center">
-              Add a tip for {activeRide.captain?.name.split(' ')[0]} (100% goes to captain)
+              Add a tip for {activeRide.captain?.name.split(' ')[0]} (100% goes to Sarathi)
             </div>
             <div className="grid grid-cols-4 gap-2 tabular-nums">
               {[0, 10, 20, 50].map((amt) => {

@@ -144,6 +144,10 @@ export default function RideFlowMap({
   const liveOffline = Boolean(liveCaptainLocation?.offline);
 
   useEffect(() => {
+    setFollowCaptain(true);
+  }, [activeRideId]);
+
+  useEffect(() => {
     liveCaptainLocRef.current = liveLat != null && liveLng != null
       ? { ltd: liveLat, lng: liveLng }
       : activeRide?.captainLocation || null;
@@ -216,14 +220,15 @@ export default function RideFlowMap({
     const handleClick = (e) => {
       if (!pinMode) return;
       const { lat, lng } = e.latlng;
+      const mode = pinMode;
       const customPlace = {
         id: `pin-${Date.now()}`,
-        name: pinMode === 'pickup' ? 'Pinned Pickup' : 'Pinned Drop-off',
-        address: `${lat.toFixed(4)}, ${lng.toFixed(4)} · Selected on map`,
+        name: mode === 'pickup' ? 'Pinned Pickup' : 'Pinned Drop-off',
+        address: `${lat.toFixed(4)}, ${lng.toFixed(4)} · Resolving address…`,
         area: 'Custom Pin',
         coords: [lat, lng],
       };
-      if (pinMode === 'pickup') {
+      if (mode === 'pickup') {
         setPickup(customPlace);
         toast('Pickup pin updated on map', 'transit');
       } else {
@@ -231,6 +236,18 @@ export default function RideFlowMap({
         toast('Drop-off pin set on map', 'transit');
       }
       setPinMode(null);
+      if (getStoredRiderToken()) {
+        riderApi
+          .reverseGeocode(lat, lng)
+          .then((res) => {
+            const p = res.data;
+            if (!p?.name) return;
+            const resolved = { ...customPlace, name: p.name, address: p.address, area: p.area || 'GPS Pin' };
+            if (mode === 'pickup') setPickup(resolved);
+            else setDestination(resolved);
+          })
+          .catch(() => {});
+      }
     };
 
     map.on('click', handleClick);
@@ -277,7 +294,7 @@ export default function RideFlowMap({
             ? `Pickup · ${activeRide.etaToPickupMin}m`
             : 'Pickup'
           : activeRide?.status === 'arrived'
-          ? 'Captain is here'
+          ? 'Sarathi is here'
           : effectivePickup.name.length > 18
           ? effectivePickup.name.slice(0, 17) + '…'
           : effectivePickup.name;
@@ -387,7 +404,8 @@ export default function RideFlowMap({
           duration: 0.55,
         });
       } else if (activeRoute.length >= 2) {
-        const b = L.latLngBounds(activeRoute);
+        const pts = capLoc && activeRideStatus === 'ongoing' ? [...activeRoute, [capLoc.ltd, capLoc.lng]] : activeRoute;
+        const b = L.latLngBounds(pts);
         map.fitBounds(b, {
           paddingTopLeft: isDesktop && !previewOnly ? [460, 100] : [50, 90],
           paddingBottomRight: [60, isDesktop ? 80 : 280],
@@ -769,7 +787,7 @@ export default function RideFlowMap({
     if (!map) return;
     if (lastMovedCaptain?.location) {
       map.flyTo([lastMovedCaptain.location.ltd, lastMovedCaptain.location.lng], 16, { duration: 0.65 });
-      toast('Centered on live moving captain', 'transit');
+      toast('Centered on live moving Sarathi', 'transit');
       return;
     }
     const realCap = (nearbyCaptains || []).find((c) => c.location?.ltd != null && c.location?.lng != null);
@@ -863,7 +881,7 @@ export default function RideFlowMap({
           }`}
         >
           <span className={`w-1.5 h-1.5 rounded-full ${followCaptain ? 'bg-transit animate-pulse' : 'bg-[var(--ink-muted)]'}`} />
-          {followCaptain ? 'Following captain' : 'Follow captain'}
+          {followCaptain ? 'Following Sarathi' : 'Follow Sarathi'}
         </button>
       )}
       {showControls && !previewOnly && !destination && !activeRide && (
@@ -871,13 +889,13 @@ export default function RideFlowMap({
           type="button"
           onClick={handleTrackLiveCaptain}
           className="flex items-center gap-2 absolute top-16 left-4 lg:top-auto lg:left-auto lg:bottom-8 lg:right-16 z-[450] px-3 py-1.5 rounded-full rf-panel shadow-pill text-[11px] font-semibold text-[var(--ink-soft)] hover:text-[var(--ink)]"
-          title="Jump to live captain location"
+          title="Jump to live Sarathi location"
         >
           <span className="inline-flex items-center gap-1.5">
             <Navigation className={`w-3 h-3 text-transit ${lastMovedCaptain ? 'animate-pulse' : ''}`} />
             {lastMovedCaptain
-              ? 'Captain moving live · View'
-              : `${nearbyCaptains?.length || 0} captains online`}
+              ? 'Sarathi moving live · View'
+              : `${nearbyCaptains?.length || 0} Sarathis online`}
           </span>
         </button>
       )}

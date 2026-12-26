@@ -74,13 +74,36 @@ module.exports.getUserProfile = async (req, res) => {
 
 module.exports.updateUserProfile = async (req, res, next) => {
     try {
-        const { fullname, phone } = req.body;
+        const { fullname, email, phone } = req.body;
         const user = await userModel.findById(req.user._id);
         if (!user) return res.status(404).json({ message: 'User not found' });
 
-        if (fullname?.firstname) user.fullname.firstname = String(fullname.firstname).trim();
-        if (typeof fullname?.lastname === 'string') user.fullname.lastname = fullname.lastname.trim();
-        if (phone) user.phone = String(phone).trim();
+        if (fullname?.firstname !== undefined) {
+            const first = String(fullname.firstname || '').trim();
+            if (first.length < 2) {
+                return res.status(400).json({ message: 'First name must be at least 2 characters long' });
+            }
+            user.fullname.firstname = first;
+        }
+        if (typeof fullname?.lastname === 'string') {
+            user.fullname.lastname = fullname.lastname.trim();
+        }
+        if (email !== undefined) {
+            const normalizedEmail = String(email || '').toLowerCase().trim();
+            if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
+                return res.status(400).json({ message: 'Please enter a valid email address' });
+            }
+            if (normalizedEmail !== user.email) {
+                const exists = await userModel.findOne({ email: normalizedEmail, _id: { $ne: user._id } });
+                if (exists) {
+                    return res.status(409).json({ message: 'Email is already in use by another rider' });
+                }
+                user.email = normalizedEmail;
+            }
+        }
+        if (phone !== undefined) {
+            user.phone = String(phone || '').trim().slice(0, 20);
+        }
 
         await user.save();
         return res.status(200).json({ user: user.toSafeJSON() });

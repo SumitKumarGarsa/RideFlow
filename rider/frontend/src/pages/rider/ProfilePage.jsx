@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Home,
@@ -26,7 +26,7 @@ const ICONS = {
 export default function ProfilePage() {
   const {
     rider,
-    setRider,
+    updateRiderProfile,
     savedPlaces,
     savePlace,
     deleteSavedPlace,
@@ -34,19 +34,35 @@ export default function ProfilePage() {
     setPreferences,
     theme,
     toggleTheme,
-    toast,
   } = useRiderStore();
 
-  const [name, setName] = useState(rider?.name || '');
+  const splitName = (full) => {
+    const parts = String(full || '').trim().split(/\s+/);
+    return { first: parts[0] || '', last: parts.slice(1).join(' ') };
+  };
+  const initialParts = splitName(rider?.name);
+
+  const [firstName, setFirstName] = useState(initialParts.first);
+  const [lastName, setLastName] = useState(initialParts.last);
   const [email, setEmail] = useState(rider?.email || '');
   const [phone, setPhone] = useState(rider?.phone || '');
+  const [savingProfile, setSavingProfile] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const [newPlaceId, setNewPlaceId] = useState(PLACES[3].id);
 
-  const handleSaveProfile = (e) => {
+  useEffect(() => {
+    const p = splitName(rider?.name);
+    setFirstName(p.first);
+    setLastName(p.last);
+    setEmail(rider?.email || '');
+    setPhone(rider?.phone || '');
+  }, [rider?.id, rider?.name, rider?.email, rider?.phone]);
+
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
-    setRider((prev) => ({ ...prev, name, email, phone }));
-    toast('Profile updated', 'transit');
+    setSavingProfile(true);
+    await updateRiderProfile({ firstname: firstName, lastname: lastName, email, phone });
+    setSavingProfile(false);
   };
 
   const handleAddPlace = (e) => {
@@ -119,19 +135,36 @@ export default function ProfilePage() {
             onSubmit={handleSaveProfile}
             className="lg:col-span-6 p-5 rounded-2xl border rf-divider bg-[var(--bg)] space-y-4"
           >
-            <h2 className="text-[16px] font-extrabold text-[var(--ink)]">Account Details</h2>
-            <div>
-              <label htmlFor="profile-name" className="block text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1">
-                Full Name
-              </label>
-              <input
-                id="profile-name"
-                name="fullName"
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="rf-input w-full px-3.5 py-2.5 rounded-xl text-[13.5px]"
-              />
+            <h2 className="text-[16px] font-extrabold text-[var(--ink)]">Edit Profile</h2>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="profile-first-name" className="block text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1">
+                  First Name
+                </label>
+                <input
+                  id="profile-first-name"
+                  name="firstName"
+                  type="text"
+                  required
+                  minLength={2}
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  className="rf-input w-full px-3.5 py-2.5 rounded-xl text-[13.5px]"
+                />
+              </div>
+              <div>
+                <label htmlFor="profile-last-name" className="block text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1">
+                  Last Name
+                </label>
+                <input
+                  id="profile-last-name"
+                  name="lastName"
+                  type="text"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  className="rf-input w-full px-3.5 py-2.5 rounded-xl text-[13.5px]"
+                />
+              </div>
             </div>
             <div>
               <label htmlFor="profile-email" className="block text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1">
@@ -141,6 +174,10 @@ export default function ProfilePage() {
                 id="profile-email"
                 name="email"
                 type="email"
+                required
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="rf-input w-full px-3.5 py-2.5 rounded-xl text-[13.5px]"
@@ -156,11 +193,12 @@ export default function ProfilePage() {
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
+                placeholder="+91 98XXXXXXXX"
                 className="rf-input w-full px-3.5 py-2.5 rounded-xl text-[13.5px]"
               />
             </div>
-            <button type="submit" className="rf-btn-primary px-5 py-2.5 rounded-xl text-[13px] font-bold">
-              Save changes
+            <button type="submit" disabled={savingProfile} className="rf-btn-primary px-5 py-2.5 rounded-xl text-[13px] font-bold">
+              {savingProfile ? 'Saving…' : 'Save changes'}
             </button>
           </form>
 
@@ -236,7 +274,7 @@ export default function ProfilePage() {
             {[
               { key: 'quietRide', label: 'Quiet ride by default' },
               { key: 'acOn', label: 'Always prefer AC on' },
-              { key: 'femalePreferred', label: 'Prefer woman captain' },
+              { key: 'femalePreferred', label: 'Prefer woman Sarathi' },
               { key: 'petFriendly', label: 'Pet-friendly rides' },
             ].map(({ key, label }) => {
               const on = preferences[key];
