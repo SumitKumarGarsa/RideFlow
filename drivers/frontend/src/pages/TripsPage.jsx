@@ -83,7 +83,9 @@ export default function TripsPage() {
                       className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
                         t.status === 'completed'
                           ? 'bg-transit-light text-transit'
-                          : 'bg-danger-light text-danger'
+                          : t.status === 'cancelled'
+                          ? 'bg-danger-light text-danger'
+                          : 'bg-[var(--bg-stone)] text-[var(--ink-soft)] border rf-divider'
                       }`}
                     >
                       {t.status}

@@ -1,13 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Phone, PhoneOff, Mic, MicOff, ShieldCheck, Circle, Square, Download, Music, Volume2, VolumeX } from 'lucide-react';
+import { Phone, PhoneOff, Mic, MicOff, ShieldCheck, Circle, Square, Download } from 'lucide-react';
 import { useRiderStore } from '../../context/RiderStoreContext';
 import {
   startRingback,
   startRingtone,
   stopCallTone,
   resumeCallTone,
-  setCallerTuneMuted,
-  isCallerTuneMuted,
 } from '../../utils/callAudio';
 
 function formatElapsed(sec) {
@@ -31,7 +29,6 @@ export default function CallModal() {
     remoteAudioRef,
   } = useRiderStore();
   const [elapsed, setElapsed] = useState(0);
-  const [tuneMuted, setTuneMuted] = useState(() => isCallerTuneMuted());
 
   useEffect(() => {
     if (callState?.status !== 'connected') {
@@ -53,12 +50,6 @@ export default function CallModal() {
     }
     return () => stopCallTone();
   }, [callState?.status]);
-
-  const toggleTuneMute = () => {
-    const next = !tuneMuted;
-    setTuneMuted(next);
-    setCallerTuneMuted(next);
-  };
 
   if (!callState && !lastCallRecording) return null;
 
@@ -130,7 +121,7 @@ export default function CallModal() {
 
         <div className="space-y-1">
           <div className="w-16 h-16 mx-auto rounded-full bg-[var(--ink)] text-[var(--bg)] flex items-center justify-center text-[22px] font-extrabold">
-            {(callState.peerName?.[0] || 'C').toUpperCase()}
+            {(callState.peerName?.[0] || 'S').toUpperCase()}
           </div>
           <h3 className="text-[19px] font-extrabold text-[var(--ink)] pt-2">
             {callState.peerName || 'Sarathi'}
@@ -148,17 +139,6 @@ export default function CallModal() {
               ? `Connected · ${formatElapsed(elapsed)}`
               : callState.error || 'Call ended'}
           </p>
-          {callState.status === 'calling' && (
-            <button
-              type="button"
-              onClick={toggleTuneMute}
-              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-transit-light text-transit border border-transit-border text-[11px] font-semibold hover:opacity-90"
-            >
-              <Music className={`w-3 h-3 ${tuneMuted ? 'opacity-50' : 'animate-pulse'}`} />
-              <span>{tuneMuted ? 'Caller tune muted' : 'RideFlow caller tune'}</span>
-              {tuneMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
-            </button>
-          )}
         </div>
 
         <audio ref={remoteAudioRef} autoPlay className="hidden" />

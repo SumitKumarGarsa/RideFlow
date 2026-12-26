@@ -62,7 +62,7 @@ const userSchema = new mongoose.Schema(
         },
         phone: {
             type: String,
-            default: '+91 98110 42108',
+            default: '',
             trim: true,
         },
         password: {
@@ -76,11 +76,11 @@ const userSchema = new mongoose.Schema(
         },
         rating: {
             type: Number,
-            default: 4.92,
+            default: 0,
         },
         walletBalance: {
             type: Number,
-            default: 485,
+            default: 0,
             min: 0,
         },
         payLaterUsed: {
@@ -98,44 +98,11 @@ const userSchema = new mongoose.Schema(
         },
         savedPlaces: {
             type: [savedPlaceSchema],
-            default: () => [
-                {
-                    id: 'home',
-                    label: 'Home',
-                    icon: 'home',
-                    name: 'Hauz Khas Village',
-                    address: 'Block E, Near Deer Park, Hauz Khas, New Delhi',
-                    coords: [28.5535, 77.1942],
-                },
-                {
-                    id: 'work',
-                    label: 'Work',
-                    icon: 'briefcase',
-                    name: 'DLF CyberHub',
-                    address: 'Tower 9B, DLF Cyber City, Gurugram',
-                    coords: [28.495, 77.0895],
-                },
-                {
-                    id: 'gym',
-                    label: 'Gym',
-                    icon: 'dumbbell',
-                    name: 'Connaught Place',
-                    address: 'Outer Circle, M Block, New Delhi',
-                    coords: [28.6315, 77.2167],
-                },
-            ],
+            default: () => [],
         },
         trustedContacts: {
             type: [trustedContactSchema],
-            default: () => [
-                {
-                    id: 'tc-1',
-                    name: 'Rohan Mehta',
-                    relation: 'Brother',
-                    phone: '+91 98111 40219',
-                    autoShareNight: true,
-                },
-            ],
+            default: () => [],
         },
         preferences: {
             quietRide: { type: Boolean, default: false },
@@ -149,16 +116,7 @@ const userSchema = new mongoose.Schema(
         },
         transactions: {
             type: [transactionSchema],
-            default: () => [
-                {
-                    id: 'tx-welcome',
-                    type: 'credit',
-                    title: 'Welcome wallet credit',
-                    date: 'Account created',
-                    amount: 485,
-                    method: 'RideFlow Promo',
-                },
-            ],
+            default: () => [],
         },
     },
     { timestamps: true }

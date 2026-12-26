@@ -40,10 +40,13 @@ test.after(async () => {
     await disconnectFromDb();
 });
 
-test('health endpoint responds ok', async () => {
+test('health endpoint responds ok with hybrid PostgreSQL + MongoDB', async () => {
     const res = await req('GET', '/health');
     assert.equal(res.status, 200);
     assert.equal(res.data.status, 'ok');
+    assert.equal(res.data.architecture, 'hybrid-postgres-mongodb');
+    assert.equal(res.data.postgres.connected, true);
+    assert.equal(res.data.mongodb.connected, true);
 });
 
 test('auth, security, wallet, paylater, and full non-auto-completing ride lifecycle', async () => {
@@ -169,7 +172,9 @@ test('auth, security, wallet, paylater, and full non-auto-completing ride lifecy
         body: { amount: 200 },
     });
     assert.equal(topup.status, 200);
-    assert.equal(topup.data.user.walletBalance, 685);
+    assert.equal(topup.data.user.walletBalance, 200);
+    assert.equal(topup.data.user.savedPlaces.length, 0, 'new riders must start with zero dummy saved places');
+    assert.equal(topup.data.user.trustedContacts.length, 0, 'new riders must start with zero dummy contacts');
 
     // 7. Create Daily ride paid via PayLater with ₹1 insurance & RIDEFIRST promo
     const createRide = await req('POST', '/rides/create', {
@@ -246,7 +251,7 @@ test('auth, security, wallet, paylater, and full non-auto-completing ride lifecy
     assert.equal(settle.status, 200);
     assert.equal(settle.data.user.payLaterUsed, 0);
 
-    // 16. Rate ride
+    // 16. Rate ride (tip stays separate from fare so Sarathi earnings never double-count tip)
     const rated = await req('POST', '/rides/rate', {
         token: riderToken,
         body: { rideId, rating: 5, tip: 20, tags: ['Smooth driving'] },
@@ -254,6 +259,27 @@ test('auth, security, wallet, paylater, and full non-auto-completing ride lifecy
     assert.equal(rated.status, 200);
     assert.equal(rated.data.ride.rating, 5);
     assert.equal(rated.data.ride.tip, 20);
+    assert.equal(rated.data.ride.fare, createRide.data.fare);
+
+    // 16b. Spoofed tiny distanceKm cannot underprice real straight-line coordinates
+    const tampered = await req('POST', '/rides/create', {
+        token: riderToken,
+        body: {
+            pickup: 'Connaught Place',
+            pickupPlace: { name: 'Connaught Place', coords: [28.6315, 77.2167] },
+            destination: 'India Gate',
+            destinationPlace: { name: 'India Gate', coords: [28.6129, 77.2295] },
+            vehicleType: 'go',
+            distanceKm: 0.1,
+            paymentMethod: 'upi',
+        },
+    });
+    assert.equal(tampered.status, 201);
+    assert.ok(tampered.data.distance >= 2000, `Expected straight-line floor >= 2000m, got ${tampered.data.distance}`);
+    await req('POST', '/rides/cancel', {
+        token: riderToken,
+        body: { rideId: tampered.data._id, reason: 'Cleanup' },
+    });
 
     // 17. Rental & cancel flow
     const rental = await req('POST', '/rides/create', {
@@ -316,6 +342,10 @@ test('auth, security, wallet, paylater, and full non-auto-completing ride lifecy
 
     const capEarnings = await req('GET', '/captains/earnings', { token: cap1Token });
     assert.equal(capEarnings.status, 200);
+    assert.equal(
+        capEarnings.data.summary.totalEarnings,
+        Math.round(createRide.data.fare * 0.85) + 20
+    );
     assert.ok(capEarnings.data.summary.availableBalance > 0);
 
     const capPayout = await req('POST', '/captains/payout', { token: cap1Token });

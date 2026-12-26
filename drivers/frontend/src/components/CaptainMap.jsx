@@ -72,6 +72,14 @@ export default function CaptainMap() {
   const activeRidePickupCoords = activeRide?.pickupPlace?.coords || null;
   const activeRideDestCoords = activeRide?.destinationPlace?.coords || null;
   const activeRideStatusRef = useRef(null);
+  const livePosRef = useRef(null);
+  const livePosLat = livePos?.ltd ?? null;
+  const livePosLng = livePos?.lng ?? null;
+  const livePosHeading = livePos?.heading ?? null;
+
+  useEffect(() => {
+    livePosRef.current = livePos;
+  }, [livePos]);
 
   useEffect(() => {
     activeRideStatusRef.current = activeRideStatus;
@@ -196,12 +204,13 @@ export default function CaptainMap() {
       fittedRideKeyRef.current = fitKey;
       const isDesktop = window.innerWidth >= 1024;
       const pts = [];
+      const curPos = livePosRef.current;
       if (activeRide.status === 'accepted') {
         pts.push(pCoords);
-        if (livePos) pts.push([livePos.ltd, livePos.lng]);
+        if (curPos) pts.push([curPos.ltd, curPos.lng]);
         else if (activeRide.category !== 'rental') pts.push(dCoords);
       } else if (activeRide.status === 'ongoing') {
-        if (livePos) pts.push([livePos.ltd, livePos.lng]);
+        if (curPos) pts.push([curPos.ltd, curPos.lng]);
         else pts.push(pCoords);
         if (activeRide.category !== 'rental') pts.push(dCoords);
       } else {
@@ -227,7 +236,7 @@ export default function CaptainMap() {
     const trailLayer = trailLayerRef.current;
     if (!layer || !trailLayer) return;
 
-    if (!activeRide || !livePos) {
+    if (!activeRide || livePosLat == null || livePosLng == null) {
       layer.clearLayers();
       trailLayer.clearLayers();
       trailCoordsRef.current = [];
@@ -243,7 +252,7 @@ export default function CaptainMap() {
     }
 
     if (activeRide.status === 'accepted' || activeRide.status === 'ongoing') {
-      const pt = [livePos.ltd, livePos.lng];
+      const pt = [livePosLat, livePosLng];
       const trail = trailCoordsRef.current;
       const last = trail[trail.length - 1];
       if (!last || haversineMeters(last, pt) >= 2) {
@@ -270,7 +279,7 @@ export default function CaptainMap() {
       activeRide.pickupPlace?.coords?.length === 2
         ? activeRide.pickupPlace.coords
         : [28.6315, 77.2167];
-    const from = [livePos.ltd, livePos.lng];
+    const from = [livePosLat, livePosLng];
 
     const draw = (pts) => {
       layer.clearLayers();
@@ -321,18 +330,18 @@ export default function CaptainMap() {
     return () => {
       cancelled = true;
     };
-  }, [activeRide, livePos?.ltd, livePos?.lng]);
+  }, [activeRide, livePosLat, livePosLng]);
 
   // Smooth 60fps top-down rotating vehicle marker matching captain's vehicle type
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !livePos) return;
+    if (!map || livePosLat == null || livePosLng == null) return;
 
-    const target = [livePos.ltd, livePos.lng];
+    const target = [livePosLat, livePosLng];
     const anim = animRef.current;
 
     if (!captainMarkerRef.current) {
-      const initHeading = Number.isFinite(livePos.heading) ? livePos.heading : anim.heading;
+      const initHeading = Number.isFinite(livePosHeading) ? livePosHeading : anim.heading;
       captainMarkerRef.current = L.marker(target, {
         icon: L.divIcon(buildVehicleDivIcon({ type: vehicleType, heading: initHeading, isDark })),
         zIndexOffset: 900,
@@ -364,8 +373,8 @@ export default function CaptainMap() {
 
     const startHdg = anim.heading || 0;
     const rawHdg =
-      Number.isFinite(livePos.heading) && livePos.heading > 0
-        ? livePos.heading
+      Number.isFinite(livePosHeading) && livePosHeading > 0
+        ? livePosHeading
         : computeBearing(startPos, target);
     const targetHdg = shortestAngle(startHdg, rawHdg);
     const duration = Math.min(1800, Math.max(650, distM * 18));
@@ -391,7 +400,7 @@ export default function CaptainMap() {
     if (followMe) {
       panToVisibleCaptain(map, target);
     }
-  }, [livePos?.ltd, livePos?.lng, livePos?.heading, vehicleType, isDark, followMe, activeRide]);
+  }, [livePosLat, livePosLng, livePosHeading, vehicleType, isDark, followMe, activeRide]);
 
   return (
     <div className="relative w-full h-full">

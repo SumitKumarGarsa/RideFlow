@@ -126,7 +126,7 @@ export default function HomePage() {
                   className="flex items-center gap-2.5 min-w-0 text-left flex-1"
                 >
                   <div className="w-9 h-9 rounded-full bg-[var(--ink)] text-[var(--bg)] font-bold text-[12px] flex items-center justify-center shrink-0">
-                    {(activeRide.user?.fullname?.firstname?.[0] || 'R').toUpperCase()}
+                    {(activeRide.user?.fullname?.firstname?.[0] || 'Y').toUpperCase()}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.05em] text-transit">
@@ -299,7 +299,7 @@ export default function HomePage() {
                 <div className="p-3.5 rounded-xl bg-[var(--bg-stone)] border rf-divider flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-full bg-[var(--ink)] text-[var(--bg)] font-bold text-[13px] flex items-center justify-center shrink-0">
-                      {(activeRide.user?.fullname?.firstname?.[0] || 'R').toUpperCase()}
+                      {(activeRide.user?.fullname?.firstname?.[0] || 'Y').toUpperCase()}
                     </div>
                     <div className="min-w-0">
                       <div className="text-[14px] font-extrabold truncate">
@@ -463,7 +463,7 @@ export default function HomePage() {
                             </div>
                             <div className="text-[11px] text-[var(--ink-muted)] mt-0.5 inline-flex items-center gap-1">
                               <Star className="w-3 h-3 fill-signal-dot text-signal-dot" />
-                              {r.user?.rating != null ? r.user.rating : 'New'} · {((r.distance || 0) / 1000).toFixed(1)} km · {r.paymentMethod?.toUpperCase()}
+                              {r.user?.rating > 0 ? r.user.rating : 'New'} · {((r.distance || 0) / 1000).toFixed(1)} km · {r.paymentMethod?.toUpperCase()}
                             </div>
                           </div>
                           <div className="text-right tabular-nums">

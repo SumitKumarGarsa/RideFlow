@@ -15,7 +15,7 @@ export default function CaptainLayout({ children, fullBleed = false }) {
   const { captain, theme, toggleTheme, toggleOnlineStatus, dbConnected, toasts, logout } = useCaptainStore();
   const location = useLocation();
   const isOnline = captain?.status === 'active';
-  const initials = `${captain?.fullname?.firstname?.[0] || ''}${captain?.fullname?.lastname?.[0] || ''}`.toUpperCase() || 'C';
+  const initials = `${captain?.fullname?.firstname?.[0] || ''}${captain?.fullname?.lastname?.[0] || ''}`.toUpperCase() || 'S';
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] flex flex-col">
@@ -107,7 +107,7 @@ export default function CaptainLayout({ children, fullBleed = false }) {
               to="/profile"
               title="Edit Sarathi profile & vehicle"
               aria-label="Edit Sarathi profile"
-              className="h-8 pl-1 pr-2 rounded-full rf-btn-secondary inline-flex items-center gap-1.5 text-[12px] font-semibold"
+              className="h-8 p-1 sm:pr-2 rounded-full rf-btn-secondary inline-flex items-center gap-1.5 text-[12px] font-semibold"
             >
               <span className="w-6 h-6 rounded-full bg-[var(--ink)] text-[var(--bg)] flex items-center justify-center text-[10px] font-bold overflow-hidden shrink-0">
                 {captain.avatar ? (

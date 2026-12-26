@@ -11,6 +11,9 @@ async function seedDatabase({ silent = false } = {}) {
 
     let rider = await userModel.findOne({ email: SEED_RIDER.email });
     if (!rider) {
+        rider = await userModel.findOne().sort({ createdAt: 1 });
+    }
+    if (!rider) {
         const hashedPassword = await userModel.hashPassword(SEED_RIDER.plainPassword);
         const { plainPassword: _ignored, ...rest } = SEED_RIDER;
         rider = await userModel.create({
@@ -22,7 +25,9 @@ async function seedDatabase({ silent = false } = {}) {
 
     const captainByEmail = {};
     for (const c of SEED_CAPTAINS) {
-        let existing = await captainModel.findOne({ email: c.email });
+        let existing = await captainModel.findOne({
+            $or: [{ email: c.email }, { 'vehicle.plate': c.vehicle.plate }],
+        });
         if (!existing) {
             const hashedPassword = await captainModel.hashPassword(c.plainPassword);
             existing = await captainModel.create({

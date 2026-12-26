@@ -1,5 +1,5 @@
 const axios = require('axios');
-const captainModel = require('../models/captain.model');
+const mongoLogs = require('../db/repos/mongoLogs.repo');
 
 function isGoogleMapsConfigured() {
     const apiKey = process.env.GOOGLE_MAPS_API;
@@ -121,10 +121,23 @@ module.exports.getDistanceTime = async (origin, destination) => {
     }
 
     if (!isGoogleMapsConfigured()) {
-        return {
-            distance: { text: '12 km', value: 12000 },
-            duration: { text: '26 mins', value: 1560 },
-        };
+        try {
+            const [from, to] = await Promise.all([
+                module.exports.getAddressCoordinate(origin),
+                module.exports.getAddressCoordinate(destination),
+            ]);
+            const roadKm = Math.max(0.8, haversineKm([from.ltd, from.lng], [to.ltd, to.lng]) * 1.25);
+            const durMin = Math.max(4, Math.round((roadKm / 26) * 60));
+            return {
+                distance: { text: `${roadKm.toFixed(1)} km`, value: Math.round(roadKm * 1000) },
+                duration: { text: `${durMin} mins`, value: durMin * 60 },
+            };
+        } catch {
+            return {
+                distance: { text: '12 km', value: 12000 },
+                duration: { text: '26 mins', value: 1560 },
+            };
+        }
     }
 
     const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${encodeURIComponent(origin)}&destinations=${encodeURIComponent(destination)}&key=${process.env.GOOGLE_MAPS_API}`;
@@ -284,14 +297,6 @@ module.exports.getCaptainsInTheRadius = async (ltd, lng, radiusKm = 5) => {
     if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) {
         return [];
     }
-
-    // Proper GeoJSON [lng, ltd] order with 2dsphere index — active captains only
-    return captainModel.find({
-        status: 'active',
-        geoLocation: {
-            $geoWithin: {
-                $centerSphere: [[lngNum, latNum], radiusKm / 6371],
-            },
-        },
-    });
+    // Ultra-fast geospatial lookup powered by MongoDB 2dsphere captain_live_state
+    return mongoLogs.getCaptainsInRadius(latNum, lngNum, radiusKm);
 };

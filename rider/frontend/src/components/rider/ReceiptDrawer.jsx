@@ -14,7 +14,7 @@ export default function ReceiptDrawer({ trip, onClose }) {
   if (!trip) return null;
 
   const handleCopy = () => {
-    const summary = `RideFlow Receipt #${trip.id}\nDate: ${trip.date}\nRoute: ${trip.pickup?.name} -> ${trip.destination?.name}\nTotal: ${formatINR(trip.fare)}`;
+    const summary = `RideFlow Receipt #${trip.id}\nDate: ${trip.date}\nRoute: ${trip.pickup?.name} -> ${trip.destination?.name}\nTotal: ${formatINR((trip.fare || 0) + (trip.tip || 0))}`;
     navigator.clipboard?.writeText(summary).catch(() => {});
     toast('Receipt copied', 'transit');
   };
@@ -120,7 +120,7 @@ export default function ReceiptDrawer({ trip, onClose }) {
           )}
           <div className="flex justify-between font-extrabold text-[15px] text-[var(--ink)] pt-2 border-t rf-divider">
             <span>Total ({trip.paymentMethod?.toUpperCase()})</span>
-            <span>{formatINR(trip.fare)}</span>
+            <span>{formatINR((trip.fare || 0) + (trip.tip || 0))}</span>
           </div>
         </div>
 

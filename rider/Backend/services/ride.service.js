@@ -1,6 +1,7 @@
 const crypto = require('crypto');
-const rideModel = require('../models/ride.model');
-const userModel = require('../models/user.model');
+const usersRepo = require('../db/repos/users.repo');
+const ridesRepo = require('../db/repos/rides.repo');
+const mongoLogs = require('../db/repos/mongoLogs.repo');
 const mapService = require('./maps.service');
 const { isVehicleMatch } = require('../utils/vehicleTypes');
 
@@ -26,6 +27,23 @@ const PROMOS = {
     ECORIDE: { type: 'flat', value: 25, max: 25, minFare: 30, vehicles: ['moto', 'ev'] },
     SAVE40: { type: 'flat', value: 40, max: 40, minFare: 150, vehicles: null },
 };
+
+function haversineKm(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== 2 || b.length !== 2) return 0;
+    const [lat1, lng1] = a.map(Number);
+    const [lat2, lng2] = b.map(Number);
+    if (![lat1, lng1, lat2, lng2].every(Number.isFinite)) return 0;
+    if ((lat1 === 0 && lng1 === 0) || (lat2 === 0 && lng2 === 0)) return 0;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const R = 6371;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const x =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+        Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.sqrt(x));
+}
 
 function generateOtp(digits = 4) {
     const min = Math.pow(10, digits - 1);
@@ -170,15 +188,19 @@ async function createRide(payload) {
         throw new Error('Pickup, destination, and vehicle type are required');
     }
 
-    const userDoc = await userModel.findById(user);
-    if (!userDoc) {
-        throw new Error('User not found');
-    }
+    const userDoc = await usersRepo.findById(user, { includeTx: false });
+    if (!userDoc) throw new Error('User not found');
+
+    const straightLineKm = haversineKm(pickupPlace?.coords, destinationPlace?.coords);
+    const safeDistanceKm =
+        category === 'daily' || category === 'outstation'
+            ? Math.max(Number(distanceKm) || 0, Number(straightLineKm.toFixed(2))) || 4.2
+            : Number(distanceKm) || 4.2;
 
     const pricing = computeAuthoritativeFare({
         category,
         vehicleType,
-        distanceKm,
+        distanceKm: safeDistanceKm,
         stopsCount: Array.isArray(stops) ? stops.length : 0,
         rentalPackageId,
         outstationTripType,
@@ -193,14 +215,13 @@ async function createRide(payload) {
         err.statusCode = 400;
         throw err;
     }
-
     if (paymentMethod === 'wallet' && userDoc.walletBalance < pricing.fare) {
         const err = new Error(`Insufficient wallet balance. Available: ₹${userDoc.walletBalance}, required: ₹${pricing.fare}`);
         err.statusCode = 400;
         throw err;
     }
 
-    const ride = await rideModel.create({
+    const ride = await ridesRepo.create({
         rideCode: generateRideCode(),
         user: userDoc._id,
         category,
@@ -216,13 +237,20 @@ async function createRide(payload) {
         promoCode,
         paymentMethod,
         note,
-        forOther: forOther?.name ? forOther : undefined,
+        forOther: forOther?.name ? forOther : null,
         scheduledAt: scheduledAt || null,
         status: scheduledAt ? 'scheduled' : 'pending',
         otp: generateOtp(4),
         ...pricing,
     });
 
+    await mongoLogs.logAudit({
+        rideId: ride._id,
+        eventType: 'ride.created',
+        actorRole: 'user',
+        actorId: userDoc._id,
+        payload: { rideCode: ride.rideCode, vehicleType, fare: ride.fare, category },
+    });
     return ride;
 }
 
@@ -231,7 +259,7 @@ async function confirmRide({ rideId, captain }) {
         throw new Error('Ride id and captain are required');
     }
 
-    const pending = await rideModel.findById(rideId).select('status vehicleType');
+    const pending = await ridesRepo.findById(rideId);
     if (!pending) {
         const err = new Error('Ride not found');
         err.statusCode = 404;
@@ -250,41 +278,30 @@ async function confirmRide({ rideId, captain }) {
         throw err;
     }
 
-    // Atomic transition: only a pending ride can be accepted
-    const ride = await rideModel
-        .findOneAndUpdate(
-            { _id: rideId, status: 'pending' },
-            { status: 'accepted', captain: captain._id },
-            { new: true }
-        )
-        .populate('user')
-        .populate('captain')
-        .select('+otp');
-
+    const ride = await ridesRepo.confirmAtomic(rideId, captain._id);
     if (!ride) {
         const err = new Error('Ride not available or already accepted');
         err.statusCode = 409;
         throw err;
     }
 
+    await mongoLogs.logAudit({
+        rideId: ride._id,
+        eventType: 'ride.accepted',
+        actorRole: 'captain',
+        actorId: captain._id,
+    });
     return ride;
 }
 
 async function markArrived({ rideId, captain }) {
-    const ride = await rideModel
-        .findOneAndUpdate(
-            { _id: rideId, captain: captain._id, status: 'accepted' },
-            { status: 'arrived' },
-            { new: true }
-        )
-        .populate('user')
-        .populate('captain');
-
+    const ride = await ridesRepo.markArrived(rideId, captain._id);
     if (!ride) {
         const err = new Error('Ride not found or cannot mark arrived');
         err.statusCode = 400;
         throw err;
     }
+    await mongoLogs.logAudit({ rideId: ride._id, eventType: 'ride.arrived', actorRole: 'captain', actorId: captain._id });
     return ride;
 }
 
@@ -292,14 +309,14 @@ async function startRide({ rideId, otp, captain }) {
     if (!rideId || !otp || !captain?._id) {
         throw new Error('Ride id, OTP, and captain are required');
     }
-
-    const existing = await rideModel.findOne({ _id: rideId }).select('+otp');
+    const existing = await ridesRepo.findById(rideId, { includeOtp: true });
     if (!existing) {
         const err = new Error('Ride not found');
         err.statusCode = 404;
         throw err;
     }
-    if (!existing.captain || String(existing.captain) !== String(captain._id)) {
+    const capId = existing.captain?._id || existing.captain;
+    if (!capId || String(capId) !== String(captain._id)) {
         const err = new Error('Not authorized to start this ride');
         err.statusCode = 403;
         throw err;
@@ -315,67 +332,16 @@ async function startRide({ rideId, otp, captain }) {
         throw err;
     }
 
-    return rideModel
-        .findOneAndUpdate(
-            { _id: rideId, captain: captain._id },
-            { status: 'ongoing' },
-            { new: true }
-        )
-        .populate('user')
-        .populate('captain');
-}
-
-async function chargeUserForRide(ride) {
-    const userDoc = await userModel.findById(ride.user._id || ride.user);
-    if (!userDoc) return;
-    const total = Number(ride.fare || 0);
-    const label = ride.destinationPlace?.name || ride.destination;
-    const nowLabel = new Date().toLocaleString('en-IN', {
-        day: 'numeric',
-        month: 'short',
-        hour: 'numeric',
-        minute: '2-digit',
-    });
-
-    if (ride.paymentMethod === 'wallet') {
-        userDoc.walletBalance = Math.max(0, userDoc.walletBalance - total);
-        userDoc.transactions.unshift({
-            id: `tx-${Date.now()}`,
-            type: 'debit',
-            title: `Ride to ${label}`,
-            date: nowLabel,
-            amount: total,
-            method: 'RideFlow Wallet',
-        });
-        await userDoc.save();
-    } else if (ride.paymentMethod === 'paylater') {
-        userDoc.payLaterUsed = Math.min(userDoc.payLaterLimit, userDoc.payLaterUsed + total);
-        userDoc.transactions.unshift({
-            id: `tx-${Date.now()}`,
-            type: 'debit',
-            title: `Ride to ${label}`,
-            date: nowLabel,
-            amount: total,
-            method: 'RideFlow PayLater',
-        });
-        await userDoc.save();
-    }
+    const ride = await ridesRepo.startRideAtomic(rideId, captain._id);
+    await mongoLogs.logAudit({ rideId: ride._id, eventType: 'ride.started', actorRole: 'captain', actorId: captain._id });
+    return ride;
 }
 
 async function endRide({ rideId, captain }) {
-    // Atomic transition prevents double-completion, double trip $inc, and double wallet/PayLater debit
-    const ride = await rideModel
-        .findOneAndUpdate(
-            { _id: rideId, captain: captain._id, status: 'ongoing' },
-            { status: 'completed' },
-            { new: true }
-        )
-        .populate('user')
-        .populate('captain');
-
+    const ride = await ridesRepo.endRideAtomic(rideId, captain._id);
     if (!ride) {
-        const existing = await rideModel.findOne({ _id: rideId, captain: captain._id });
-        if (!existing) {
+        const existing = await ridesRepo.findById(rideId);
+        if (!existing || String(existing.captain?._id || existing.captain) !== String(captain._id)) {
             const err = new Error('Ride not found');
             err.statusCode = 404;
             throw err;
@@ -384,147 +350,86 @@ async function endRide({ rideId, captain }) {
         err.statusCode = 400;
         throw err;
     }
-
-    const captainModel = require('../models/captain.model');
-    await captainModel.findByIdAndUpdate(captain._id, { $inc: { trips: 1 } });
-
-    await chargeUserForRide(ride);
+    await mongoLogs.logAudit({
+        rideId: ride._id,
+        eventType: 'ride.completed',
+        actorRole: 'captain',
+        actorId: captain._id,
+        payload: { fare: ride.fare, paymentMethod: ride.paymentMethod },
+    });
     return ride;
 }
 
-async function cancelRide({ rideId, userId, reason = 'Cancelled by rider' }) {
-    const query = rideId
-        ? { _id: rideId, user: userId, status: { $in: ['pending', 'accepted', 'arrived', 'scheduled'] } }
-        : { user: userId, status: { $in: ['pending', 'accepted', 'arrived'] } };
-
-    const ride = await rideModel
-        .findOneAndUpdate(
-            query,
-            { status: 'cancelled', cancelReason: reason, cancelledBy: 'rider', fare: 0 },
-            { new: true }
-        )
-        .populate('captain');
-
+async function cancelRide({ rideId, userId, reason = 'Cancelled by yatri' }) {
+    const ride = await ridesRepo.cancelByUser(rideId, userId, reason);
     if (!ride) {
         const err = new Error('No cancellable ride found');
         err.statusCode = 404;
         throw err;
     }
+    await mongoLogs.logAudit({ rideId: ride._id, eventType: 'ride.cancelled', actorRole: 'user', actorId: userId, payload: { reason } });
     return ride;
 }
 
-async function captainCancelRide({ rideId, captain, reason = 'Cancelled by captain', review = '', reportedBehavior = false }) {
-    const ride = await rideModel
-        .findOneAndUpdate(
-            {
-                _id: rideId,
-                captain: captain._id,
-                status: { $in: ['accepted', 'arrived', 'ongoing'] },
-            },
-            {
-                status: 'cancelled',
-                cancelledBy: 'captain',
-                cancelReason: String(reason).trim().slice(0, 200) || 'Cancelled by captain',
-                riderReview: String(review || '').trim().slice(0, 400),
-                reportedBehavior: Boolean(reportedBehavior),
-                fare: 0,
-            },
-            { new: true }
-        )
-        .populate('user')
-        .populate('captain');
-
+async function captainCancelRide({ rideId, captain, reason = 'Cancelled by sarathi', review = '', reportedBehavior = false }) {
+    const cleanReason = String(reason).trim().slice(0, 200) || 'Cancelled by sarathi';
+    const cleanReview = String(review || '').trim().slice(0, 400);
+    const ride = await ridesRepo.cancelByCaptain(rideId, captain._id, cleanReason, cleanReview, reportedBehavior);
     if (!ride) {
         const err = new Error('No active assigned ride found to cancel');
         err.statusCode = 404;
         throw err;
     }
+    await mongoLogs.logAudit({
+        rideId: ride._id,
+        eventType: reportedBehavior ? 'behavior.flagged' : 'ride.cancelled',
+        actorRole: 'captain',
+        actorId: captain._id,
+        payload: { reason: cleanReason, review: cleanReview, reportedBehavior: Boolean(reportedBehavior) },
+    });
     return ride;
 }
 
-async function recomputeUserAverageRating(userId) {
-    const agg = await rideModel.aggregate([
-        { $match: { user: userId, riderRating: { $ne: null } } },
-        { $group: { _id: '$user', avg: { $avg: '$riderRating' } } },
-    ]);
-    if (agg.length && Number.isFinite(agg[0].avg)) {
-        const avg = Number(agg[0].avg.toFixed(2));
-        await userModel.findByIdAndUpdate(userId, { rating: avg });
-        return avg;
-    }
-    return null;
-}
-
 async function rateRiderByCaptain({ rideId, captain, rating, review = '', tags = [] }) {
-    const ride = await rideModel.findOne({
-        _id: rideId,
-        captain: captain._id,
-        status: { $in: ['completed', 'cancelled'] },
-    });
-    if (!ride) {
+    const safeRating = Math.min(5, Math.max(1, Number(rating) || 5));
+    const safeReview = String(review || '').trim().slice(0, 400);
+    const safeTags = Array.isArray(tags) ? tags.slice(0, 6) : [];
+    const result = await ridesRepo.rateRiderByCaptain(rideId, captain._id, safeRating, safeReview, safeTags);
+    if (!result) {
         const err = new Error('Assigned ride not found for review');
         err.statusCode = 404;
         throw err;
     }
-    ride.riderRating = Math.min(5, Math.max(1, Number(rating) || 5));
-    ride.riderReview = String(review || '').trim().slice(0, 400);
-    ride.riderTags = Array.isArray(tags) ? tags.slice(0, 6) : [];
-    await ride.save();
-
-    const updatedRiderRating = await recomputeUserAverageRating(ride.user);
-    const populated = await ride.populate('user');
-    return { ride: populated, updatedRiderRating };
+    return result;
 }
 
 async function rateRide({ rideId, userId, rating, tip = 0, tags = [] }) {
-    const safeTip = Math.max(0, Number(tip) || 0);
-    const ride = await rideModel.findOne({ _id: rideId, user: userId, status: 'completed' });
+    const safeTip = Math.min(5000, Math.max(0, Math.round(Number(tip) || 0)));
+    const safeRating = Math.min(5, Math.max(1, Number(rating) || 5));
+    const safeTags = Array.isArray(tags) ? tags.slice(0, 6) : [];
+    const ride = await ridesRepo.rateByUser(rideId, userId, safeRating, safeTip, safeTags);
     if (!ride) {
         const err = new Error('Completed ride not found');
         err.statusCode = 404;
         throw err;
     }
-    ride.rating = Math.min(5, Math.max(1, Number(rating) || 5));
-    ride.tags = Array.isArray(tags) ? tags.slice(0, 6) : [];
-    if (safeTip > 0 && ride.tip === 0) {
-        ride.tip = safeTip;
-        ride.fare += safeTip;
-    }
-    await ride.save();
-    return ride.populate('captain');
+    return ride;
 }
 
 async function addChatMessage({ rideId, sender, text }) {
-    const msg = {
-        id: `msg-${Date.now()}-${Math.floor(Math.random() * 999)}`,
-        sender,
-        text: String(text).trim().slice(0, 400),
-        time: new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }),
-    };
-    const ride = await rideModel
-        .findByIdAndUpdate(rideId, { $push: { chatMessages: msg } }, { new: true })
-        .populate('user')
-        .populate('captain');
+    const msg = await mongoLogs.appendChatMessage({ rideId, sender, text });
+    const ride = await ridesRepo.findById(rideId);
     return { ride, msg };
 }
 
 async function getActiveRideForUser(userId) {
-    return rideModel
-        .findOne({
-            user: userId,
-            status: { $in: ['pending', 'accepted', 'arrived', 'ongoing'] },
-        })
-        .sort({ createdAt: -1 })
-        .populate('captain')
-        .select('+otp');
+    const ride = await ridesRepo.findActiveForUser(userId);
+    if (ride) ride.chatMessages = await mongoLogs.getChatMessages(ride._id);
+    return ride;
 }
 
 async function getHistoryForUser(userId) {
-    return rideModel
-        .find({ user: userId })
-        .sort({ createdAt: -1 })
-        .limit(50)
-        .populate('captain');
+    return ridesRepo.findHistoryForUser(userId, 50);
 }
 
 module.exports = {

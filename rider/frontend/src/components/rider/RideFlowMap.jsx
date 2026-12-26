@@ -32,7 +32,7 @@ function panToVisible(map, targetLatLng, previewOnly) {
   const isDesktop = window.innerWidth >= 1024;
   // Shift camera target so the vehicle sits cleanly inside the unobstructed map area
   const offsetX = isDesktop && !previewOnly ? -210 : 0;
-  const offsetY = !isDesktop && !previewOnly ? 145 : 0;
+  const offsetY = !isDesktop && !previewOnly ? Math.round(window.innerHeight * 0.27) : 0;
   const shifted = map.unproject(pt.add([offsetX, offsetY]), z);
   map.panTo(shifted, { animate: true, duration: 0.65 });
 }
@@ -133,7 +133,13 @@ export default function RideFlowMap({
   const activeRideVehicleId = activeRide?.vehicleId || 'go';
   const activeRideRoutePath = activeRide?.routePath || null;
   const activePickupApproach = activeRide?.pickupApproach || null;
+  const activeRideCategory = activeRide?.category || null;
   const activePickupCoords = activeRide?.pickup?.coords || null;
+  const activeDestCoords = activeRide?.destination?.coords || null;
+  const activePickupLat = activePickupCoords?.[0] ?? null;
+  const activePickupLng = activePickupCoords?.[1] ?? null;
+  const activeDestLat = activeDestCoords?.[0] ?? null;
+  const activeDestLng = activeDestCoords?.[1] ?? null;
   const pickupCoords = pickup?.coords || null;
   const liveLat = liveCaptainLocation?.location?.ltd ?? null;
   const liveLng = liveCaptainLocation?.location?.lng ?? null;
@@ -142,6 +148,27 @@ export default function RideFlowMap({
   const liveDistKm = liveCaptainLocation?.distanceKm ?? null;
   const liveDistM = liveCaptainLocation?.distanceM ?? null;
   const liveOffline = Boolean(liveCaptainLocation?.offline);
+
+  const [activeRoadRoute, setActiveRoadRoute] = useState({ rideId: null, path: null });
+
+  useEffect(() => {
+    if (!activeRideId || activeRideCategory === 'rental') return undefined;
+    if (activePickupLat == null || activePickupLng == null || activeDestLat == null || activeDestLng == null) {
+      return undefined;
+    }
+    let cancelled = false;
+    riderApi
+      .getRoute([activePickupLat, activePickupLng], [activeDestLat, activeDestLng])
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.data?.path) && res.data.path.length >= 2) {
+          setActiveRoadRoute({ rideId: activeRideId, path: res.data.path });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRideId, activeRideCategory, activePickupLat, activePickupLng, activeDestLat, activeDestLng]);
 
   useEffect(() => {
     setFollowCaptain(true);
@@ -286,18 +313,21 @@ export default function RideFlowMap({
       ? buildSmoothRoute([effectivePickup?.coords || DEFAULT_CENTER, previewDestCoords])
       : [];
 
-    // Pickup marker
+    // Pickup marker (hide pill label when Sarathi car is right beside pickup so pills never collide)
     if (effectivePickup?.coords) {
-      const pickupLabel =
-        activeRide?.status === 'arriving'
-          ? activeRide.etaToPickupMin > 0
-            ? `Pickup · ${activeRide.etaToPickupMin}m`
-            : 'Pickup'
-          : activeRide?.status === 'arrived'
-          ? 'Sarathi is here'
-          : effectivePickup.name.length > 18
-          ? effectivePickup.name.slice(0, 17) + '…'
-          : effectivePickup.name;
+      const carCloseToPickup =
+        activeRide?.status === 'arriving' && Number.isFinite(liveDistM) && liveDistM < 180;
+      const pickupLabel = carCloseToPickup
+        ? ''
+        : activeRide?.status === 'arriving'
+        ? activeRide.etaToPickupMin > 0
+          ? `Pickup · ${activeRide.etaToPickupMin}m`
+          : 'Pickup'
+        : activeRide?.status === 'arrived'
+        ? 'Sarathi is here'
+        : effectivePickup.name.length > 18
+        ? effectivePickup.name.slice(0, 17) + '…'
+        : effectivePickup.name;
 
       L.marker(effectivePickup.coords, {
         icon: L.divIcon({
@@ -322,18 +352,25 @@ export default function RideFlowMap({
       }).addTo(markersLayerRef.current);
     });
 
-    // Destination marker + route polyline
+    // Destination marker + route polyline (always prefer real road-hugging OSRM route!)
+    const hasLiveActiveRoute = activeRoadRoute.rideId === activeRideId && activeRoadRoute.path?.length >= 2;
     const activeRoute = previewOnly && previewPickup && previewDest
       ? buildSmoothRoute([previewPickup.coords, previewDest.coords])
-      : activeRide?.routePath?.length
-      ? activeRide.routePath
+      : activeRideId
+      ? hasLiveActiveRoute
+        ? activeRoadRoute.path
+        : !isRental && routePath.length >= 2
+        ? routePath
+        : activeRide?.routePath || []
       : !isRental && routePath.length
       ? routePath
       : previewPath;
     if (effectiveDest?.coords && !previewOnly) {
+      const carCloseToDest =
+        activeRide?.status === 'ongoing' && Number.isFinite(liveDistM) && liveDistM < 450;
       const dropShort = effectiveDest.name.length > 16 ? effectiveDest.name.slice(0, 15) + '…' : effectiveDest.name;
       const distVal = activeRide?.distanceKm ?? routeInfo.distanceKm;
-      const dropLabel = `${dropShort} · ${distVal} km`;
+      const dropLabel = carCloseToDest ? '' : `${dropShort} · ${distVal} km`;
       L.marker(effectiveDest.coords, {
         icon: L.divIcon({
           className: '',
@@ -429,7 +466,9 @@ export default function RideFlowMap({
     activeRide,
     activeRideId,
     activeRideStatus,
+    activeRoadRoute,
     activePickupApproach,
+    liveDistM,
     isDark,
     previewOnly,
     previewPickup,

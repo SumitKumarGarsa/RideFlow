@@ -1,0 +1,1 @@
+D:/Projects/RideFlow/rider/Backend/node_modules/@embedded-postgres/windows-x64/native/bin/postgres.exe "-D" "D:\Projects\RideFlow\rider\database\pgdata" "-p" "5433"

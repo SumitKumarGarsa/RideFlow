@@ -73,7 +73,7 @@ export default function EarningsPage() {
             <h2 className="text-[16px] font-extrabold">Last 7 Days</h2>
             <span className="text-[12px] font-semibold text-transit inline-flex items-center gap-1">
               <Star className="w-3.5 h-3.5 fill-signal-dot text-signal-dot" />
-              {s.rating || '—'} rating · {s.totalKm} km driven
+              {s.rating > 0 ? s.rating : 'New'} rating · {s.totalKm} km driven
             </span>
           </div>
           <div className="grid grid-cols-7 gap-2 items-end h-40 pt-4">

@@ -141,7 +141,7 @@ export default function ActiveRidePanel({
             <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--ink-muted)] tabular-nums mt-0.5">
               <span className="inline-flex items-center gap-0.5 text-[var(--ink-soft)] font-bold">
                 <Star className="w-3 h-3 fill-signal-dot text-signal-dot" />
-                {activeRide.captain?.rating}
+                {activeRide.captain?.rating > 0 ? activeRide.captain.rating : 'New'}
               </span>
               <span>·</span>
               <span>{activeRide.captain?.trips?.toLocaleString()} trips</span>

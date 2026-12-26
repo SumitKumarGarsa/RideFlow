@@ -1,7 +1,6 @@
 const { validationResult } = require('express-validator');
-const userModel = require('../models/user.model');
-const userService = require('../services/user.service');
-const blacklistTokenModel = require('../models/blacklistToken.model');
+const usersRepo = require('../db/repos/users.repo');
+const tokensRepo = require('../db/repos/tokens.repo');
 const { extractToken } = require('../middlewares/auth.middleware');
 
 const COOKIE_OPTS = {
@@ -20,23 +19,23 @@ module.exports.registerUser = async (req, res, next) => {
 
         const { fullname, email, password, phone } = req.body;
         const normalizedEmail = email.toLowerCase().trim();
-        const existing = await userModel.findOne({ email: normalizedEmail });
+        const existing = await usersRepo.findByEmail(normalizedEmail, { includeTx: false });
         if (existing) {
             return res.status(400).json({ message: 'User already exists' });
         }
 
-        const hashedPassword = await userModel.hashPassword(password);
-        const user = await userService.createUser({
+        const passwordHash = await usersRepo.hashPassword(password);
+        const user = await usersRepo.create({
             firstname: fullname.firstname,
             lastname: fullname.lastname || '',
             email: normalizedEmail,
-            password: hashedPassword,
+            passwordHash,
             phone,
         });
 
-        const token = user.generateAuthToken();
+        const token = usersRepo.generateAuthToken(user._id);
         res.cookie('token', token, COOKIE_OPTS);
-        return res.status(201).json({ token, user: user.toSafeJSON() });
+        return res.status(201).json({ token, user });
     } catch (err) {
         return next(err);
     }
@@ -50,63 +49,47 @@ module.exports.loginUser = async (req, res, next) => {
         }
 
         const { email, password } = req.body;
-        const user = await userModel.findOne({ email: email.toLowerCase().trim() }).select('+password');
+        const user = await usersRepo.findByEmail(email, { includePassword: true });
         if (!user) {
             return res.status(401).json({ message: 'Invalid email or password' });
         }
-
-        const isMatch = await user.comparePassword(password);
-        if (!isMatch) {
+        const ok = await usersRepo.comparePassword(password, user.password);
+        if (!ok) {
             return res.status(401).json({ message: 'Invalid email or password' });
         }
 
-        const token = user.generateAuthToken();
+        delete user.password;
+        const token = usersRepo.generateAuthToken(user._id);
         res.cookie('token', token, COOKIE_OPTS);
-        return res.status(200).json({ token, user: user.toSafeJSON() });
+        return res.status(200).json({ token, user });
     } catch (err) {
         return next(err);
     }
 };
 
 module.exports.getUserProfile = async (req, res) => {
-    return res.status(200).json({ user: req.user.toSafeJSON() });
+    return res.status(200).json({ user: req.user });
 };
 
 module.exports.updateUserProfile = async (req, res, next) => {
     try {
         const { fullname, email, phone } = req.body;
-        const user = await userModel.findById(req.user._id);
-        if (!user) return res.status(404).json({ message: 'User not found' });
-
-        if (fullname?.firstname !== undefined) {
-            const first = String(fullname.firstname || '').trim();
-            if (first.length < 2) {
-                return res.status(400).json({ message: 'First name must be at least 2 characters long' });
-            }
-            user.fullname.firstname = first;
+        if (fullname?.firstname !== undefined && String(fullname.firstname || '').trim().length < 2) {
+            return res.status(400).json({ message: 'First name must be at least 2 characters long' });
         }
-        if (typeof fullname?.lastname === 'string') {
-            user.fullname.lastname = fullname.lastname.trim();
-        }
-        if (email !== undefined) {
-            const normalizedEmail = String(email || '').toLowerCase().trim();
-            if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
-                return res.status(400).json({ message: 'Please enter a valid email address' });
-            }
-            if (normalizedEmail !== user.email) {
-                const exists = await userModel.findOne({ email: normalizedEmail, _id: { $ne: user._id } });
-                if (exists) {
-                    return res.status(409).json({ message: 'Email is already in use by another rider' });
-                }
-                user.email = normalizedEmail;
-            }
-        }
-        if (phone !== undefined) {
-            user.phone = String(phone || '').trim().slice(0, 20);
+        if (email !== undefined && !/^\S+@\S+\.\S+$/.test(String(email || '').toLowerCase().trim())) {
+            return res.status(400).json({ message: 'Please enter a valid email address' });
         }
 
-        await user.save();
-        return res.status(200).json({ user: user.toSafeJSON() });
+        const result = await usersRepo.updateProfile(req.user._id, {
+            firstname: fullname?.firstname,
+            lastname: fullname?.lastname,
+            email,
+            phone,
+        });
+        if (result.notFound) return res.status(404).json({ message: 'User not found' });
+        if (result.conflictEmail) return res.status(409).json({ message: 'Email is already in use by another yatri' });
+        return res.status(200).json({ user: result.user });
     } catch (err) {
         return next(err);
     }
@@ -118,23 +101,8 @@ module.exports.topUpWallet = async (req, res, next) => {
         if (!Number.isFinite(amount) || amount < 10 || amount > 50000) {
             return res.status(400).json({ message: 'Amount must be between ₹10 and ₹50,000' });
         }
-        const user = await userModel.findById(req.user._id);
-        user.walletBalance += Math.round(amount);
-        user.transactions.unshift({
-            id: `tx-${Date.now()}`,
-            type: 'credit',
-            title: 'Wallet top-up via UPI',
-            date: new Date().toLocaleString('en-IN', {
-                day: 'numeric',
-                month: 'short',
-                hour: 'numeric',
-                minute: '2-digit',
-            }),
-            amount: Math.round(amount),
-            method: req.body.method || 'UPI',
-        });
-        await user.save();
-        return res.status(200).json({ user: user.toSafeJSON() });
+        const user = await usersRepo.topUpWallet(req.user._id, amount, req.body.method || 'UPI');
+        return res.status(200).json({ user });
     } catch (err) {
         return next(err);
     }
@@ -142,27 +110,8 @@ module.exports.topUpWallet = async (req, res, next) => {
 
 module.exports.settlePayLater = async (req, res, next) => {
     try {
-        const user = await userModel.findById(req.user._id);
-        const amount = user.payLaterUsed;
-        if (amount <= 0) {
-            return res.status(200).json({ user: user.toSafeJSON() });
-        }
-        user.payLaterUsed = 0;
-        user.transactions.unshift({
-            id: `tx-${Date.now()}`,
-            type: 'credit',
-            title: 'PayLater bill settled via UPI',
-            date: new Date().toLocaleString('en-IN', {
-                day: 'numeric',
-                month: 'short',
-                hour: 'numeric',
-                minute: '2-digit',
-            }),
-            amount,
-            method: 'UPI',
-        });
-        await user.save();
-        return res.status(200).json({ user: user.toSafeJSON() });
+        const user = await usersRepo.settlePayLater(req.user._id);
+        return res.status(200).json({ user });
     } catch (err) {
         return next(err);
     }
@@ -170,10 +119,8 @@ module.exports.settlePayLater = async (req, res, next) => {
 
 module.exports.togglePass = async (req, res, next) => {
     try {
-        const user = await userModel.findById(req.user._id);
-        user.passActive = typeof req.body.active === 'boolean' ? req.body.active : !user.passActive;
-        await user.save();
-        return res.status(200).json({ user: user.toSafeJSON() });
+        const user = await usersRepo.togglePass(req.user._id, req.body.active);
+        return res.status(200).json({ user });
     } catch (err) {
         return next(err);
     }
@@ -184,12 +131,8 @@ module.exports.updateSavedPlaces = async (req, res, next) => {
         if (!Array.isArray(req.body.savedPlaces)) {
             return res.status(400).json({ message: 'savedPlaces must be an array' });
         }
-        const user = await userModel.findByIdAndUpdate(
-            req.user._id,
-            { savedPlaces: req.body.savedPlaces },
-            { new: true }
-        );
-        return res.status(200).json({ user: user.toSafeJSON() });
+        const user = await usersRepo.updateSavedPlaces(req.user._id, req.body.savedPlaces);
+        return res.status(200).json({ user });
     } catch (err) {
         return next(err);
     }
@@ -200,12 +143,8 @@ module.exports.updateTrustedContacts = async (req, res, next) => {
         if (!Array.isArray(req.body.trustedContacts)) {
             return res.status(400).json({ message: 'trustedContacts must be an array' });
         }
-        const user = await userModel.findByIdAndUpdate(
-            req.user._id,
-            { trustedContacts: req.body.trustedContacts },
-            { new: true }
-        );
-        return res.status(200).json({ user: user.toSafeJSON() });
+        const user = await usersRepo.updateTrustedContacts(req.user._id, req.body.trustedContacts);
+        return res.status(200).json({ user });
     } catch (err) {
         return next(err);
     }
@@ -213,24 +152,8 @@ module.exports.updateTrustedContacts = async (req, res, next) => {
 
 module.exports.updatePreferences = async (req, res, next) => {
     try {
-        const user = await userModel.findById(req.user._id);
-        const allowed = [
-            'quietRide',
-            'acOn',
-            'femalePreferred',
-            'petFriendly',
-            'rideInsurance',
-            'pinAlwaysOn',
-            'audioSafety',
-            'nightCheckIn',
-        ];
-        for (const key of allowed) {
-            if (typeof req.body[key] === 'boolean') {
-                user.preferences[key] = req.body[key];
-            }
-        }
-        await user.save();
-        return res.status(200).json({ user: user.toSafeJSON() });
+        const user = await usersRepo.updatePreferences(req.user._id, req.body || {});
+        return res.status(200).json({ user });
     } catch (err) {
         return next(err);
     }
@@ -239,13 +162,7 @@ module.exports.updatePreferences = async (req, res, next) => {
 module.exports.logoutUser = async (req, res, next) => {
     try {
         const token = extractToken(req);
-        if (token) {
-            await blacklistTokenModel.findOneAndUpdate(
-                { token },
-                { token },
-                { upsert: true }
-            );
-        }
+        if (token) await tokensRepo.blacklist(token);
         res.clearCookie('token', { httpOnly: true, sameSite: 'lax' });
         return res.status(200).json({ message: 'Logged out' });
     } catch (err) {

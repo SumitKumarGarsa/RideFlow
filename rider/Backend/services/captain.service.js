@@ -10,13 +10,20 @@ module.exports.createCaptain = async ({
     capacity,
     vehicleType,
     model,
-    ltd = 28.6315,
-    lng = 77.2167,
+    ltd = null,
+    lng = null,
 }) => {
     if (!firstname || !email || !password || !color || !plate || !capacity || !vehicleType) {
         throw new Error('All fields are required');
     }
-    const captain = await captainModel.create({
+    const hasCoords =
+        ltd != null &&
+        lng != null &&
+        Number.isFinite(Number(ltd)) &&
+        Number.isFinite(Number(lng)) &&
+        !(Number(ltd) === 0 && Number(lng) === 0);
+
+    const captainData = {
         fullname: { firstname, lastname },
         email: email.toLowerCase().trim(),
         password,
@@ -27,11 +34,15 @@ module.exports.createCaptain = async ({
             capacity,
             vehicleType,
         },
-        location: { ltd, lng },
-        geoLocation: {
+    };
+    if (hasCoords) {
+        captainData.location = { ltd: Number(ltd), lng: Number(lng) };
+        captainData.geoLocation = {
             type: 'Point',
-            coordinates: [lng, ltd],
-        },
-    });
+            coordinates: [Number(lng), Number(ltd)],
+        };
+    }
+
+    const captain = await captainModel.create(captainData);
     return captain;
 };

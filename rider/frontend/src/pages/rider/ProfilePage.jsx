@@ -103,7 +103,7 @@ export default function ProfilePage() {
               <div className="flex items-center gap-2 text-[12.5px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
                 <span className="inline-flex items-center gap-1 font-bold text-[var(--ink)]">
                   <Star className="w-3.5 h-3.5 fill-signal-dot text-signal-dot" />
-                  {rider?.rating || '4.92'}
+                  {rider?.rating > 0 ? rider.rating : 'New'}
                 </span>
                 <span>·</span>
                 <span>Member since {rider?.memberSince || '2024'}</span>

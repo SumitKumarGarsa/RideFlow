@@ -85,7 +85,7 @@ const captainSchema = new mongoose.Schema(
         },
         rating: {
             type: Number,
-            default: 4.91,
+            default: 0,
         },
         trips: {
             type: Number,
@@ -171,18 +171,16 @@ const captainSchema = new mongoose.Schema(
             type: {
                 type: String,
                 enum: ['Point'],
-                default: 'Point',
             },
             coordinates: {
-                type: [Number], // [lng, ltd]
-                default: [77.2167, 28.6315],
+                type: [Number], // [lng, ltd] — populated strictly by real GPS fixes
             },
         },
     },
     { timestamps: true }
 );
 
-captainSchema.index({ geoLocation: '2dsphere' });
+captainSchema.index({ geoLocation: '2dsphere' }, { sparse: true });
 
 captainSchema.methods.generateAuthToken = function () {
     return jwt.sign({ _id: this._id, role: 'captain' }, process.env.JWT_SECRET, {

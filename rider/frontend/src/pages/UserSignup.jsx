@@ -59,7 +59,7 @@ export default function UserSignup() {
         <div className="flex items-center justify-between">
           <Link to="/"><BrandMark size="md" /></Link>
           <a href={DRIVER_APP_URL} className="text-[12.5px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)]">
-            Register as driver →
+            Register as Sarathi →
           </a>
         </div>
 

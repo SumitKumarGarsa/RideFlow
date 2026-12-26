@@ -46,6 +46,7 @@ export function CaptainStoreProvider({ children }) {
   const captainStatusRef = useRef(null);
   const startWatchGpsRef = useRef(null);
   const activeRideIdRef = useRef(null);
+  const pendingRideIdsRef = useRef(new Set());
   const pcRef = useRef(null);
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
@@ -61,7 +62,10 @@ export function CaptainStoreProvider({ children }) {
 
   const toast = useCallback((message, tone = 'neutral') => {
     const id = `${Date.now()}-${Math.random()}`;
-    setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
+    setToasts((prev) => {
+      if (prev.some((t) => t.message === message)) return prev;
+      return [...prev.slice(-2), { id, message, tone }];
+    });
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3400);
   }, []);
 
@@ -533,8 +537,13 @@ export function CaptainStoreProvider({ children }) {
       if (canonicalVehicle(ride?.vehicleType) !== canonicalVehicle(captain.vehicle?.vehicleType)) {
         return;
       }
+      if (!ride?._id) return;
+      const isNew = !pendingRideIdsRef.current.has(ride._id);
+      pendingRideIdsRef.current.add(ride._id);
       setPendingRides((prev) => (prev.some((r) => r._id === ride._id) ? prev : [ride, ...prev]));
-      toast(`New ${ride.vehicleType?.toUpperCase()} ride · ₹${ride.fare} (${ride.pickup})`, 'transit');
+      if (isNew) {
+        toast(`New ${ride.vehicleType?.toUpperCase()} ride · ₹${ride.fare} (${ride.pickup})`, 'transit');
+      }
     });
 
     s.on('ride-taken', ({ rideId }) => {
@@ -1021,6 +1030,7 @@ export function CaptainStoreProvider({ children }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useCaptainStore() {
   const ctx = useContext(CaptainStoreContext);
   if (!ctx) throw new Error('useCaptainStore must be used inside CaptainStoreProvider');

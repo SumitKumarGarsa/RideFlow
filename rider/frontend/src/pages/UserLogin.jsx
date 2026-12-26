@@ -48,7 +48,7 @@ export default function UserLogin() {
         <div className="flex items-center justify-between">
           <Link to="/"><BrandMark size="md" /></Link>
           <a href={DRIVER_APP_URL} className="text-[12.5px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)]">
-            Driver Portal →
+            Sarathi Portal →
           </a>
         </div>
 
@@ -63,7 +63,7 @@ export default function UserLogin() {
               Sign in to RideFlow
             </h1>
             <p className="text-[13.5px] text-[var(--ink-muted)] mt-1">
-              Sign in with your RideFlow rider account.
+              Sign in with your RideFlow Yatri account.
             </p>
           </div>
 

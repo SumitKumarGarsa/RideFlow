@@ -111,7 +111,7 @@ export default function RiderLayout({ children, fullBleedMap = false }) {
             href={DRIVER_APP_URL}
             className="hidden lg:inline-flex items-center px-3 py-1.5 rounded-lg text-[12px] font-semibold text-[var(--ink-soft)] hover:text-[var(--ink)] hover:bg-[var(--bg-stone)] transition-colors"
           >
-            Drive with us
+            Sarathi Portal
           </a>
 
           <button
@@ -125,7 +125,7 @@ export default function RiderLayout({ children, fullBleedMap = false }) {
 
           <Link
             to="/profile"
-            className="h-8 pl-1 pr-2.5 rounded-full rf-btn-secondary flex items-center gap-2 text-[12px] font-semibold"
+            className="h-8 p-1 sm:pr-2.5 rounded-full rf-btn-secondary flex items-center gap-2 text-[12px] font-semibold"
           >
             <span className="w-6 h-6 rounded-full bg-[var(--ink)] text-[var(--bg)] flex items-center justify-center text-[10px] font-bold">
               {initials}

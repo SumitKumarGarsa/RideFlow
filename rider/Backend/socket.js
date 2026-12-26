@@ -1,9 +1,10 @@
 const socketIo = require('socket.io');
 const jwt = require('jsonwebtoken');
-const userModel = require('./models/user.model');
-const captainModel = require('./models/captain.model');
-const rideModel = require('./models/ride.model');
-const blacklistTokenModel = require('./models/blacklistToken.model');
+const usersRepo = require('./db/repos/users.repo');
+const captainsRepo = require('./db/repos/captains.repo');
+const ridesRepo = require('./db/repos/rides.repo');
+const tokensRepo = require('./db/repos/tokens.repo');
+const mongoLogs = require('./db/repos/mongoLogs.repo');
 const { canonicalVehicleType } = require('./utils/vehicleTypes');
 
 let io;
@@ -56,32 +57,29 @@ async function resolveCallPeer(rideId, socket) {
     if (!rideId || !socket.authUser) {
         return { error: 'Invalid call request' };
     }
-    const ride = await rideModel
-        .findById(rideId)
-        .populate('user')
-        .populate('captain');
+    const ride = await ridesRepo.findById(rideId);
     if (!ride) return { error: 'Ride not found' };
     if (!['accepted', 'arrived', 'ongoing'].includes(ride.status)) {
         return { error: 'Calling is only available during an active ride' };
     }
 
-    const userId = String(ride.user?._id || '');
-    const capId = String(ride.captain?._id || '');
+    const userId = String(ride.user?._id || ride.user || '');
+    const capId = String(ride.captain?._id || ride.captain || '');
     const callerId = socket.authUser.id;
     const callerRole = socket.authUser.role;
 
     if (callerRole === 'user' && callerId === userId) {
         const capRoom = `captain:${capId}`;
         const hasOnline = Boolean(ride.captain?.socketId || io?.sockets?.adapter?.rooms?.get(capRoom)?.size);
-        if (!hasOnline) return { error: 'Captain is currently offline' };
-        const fromName = `${ride.user.fullname?.firstname || ''} ${ride.user.fullname?.lastname || ''}`.trim() || 'Rider';
+        if (!hasOnline) return { error: 'Sarathi is currently offline' };
+        const fromName = `${ride.user.fullname?.firstname || ''} ${ride.user.fullname?.lastname || ''}`.trim() || 'Yatri';
         return { targetRoom: capRoom, targetSocketId: ride.captain?.socketId, fromRole: 'rider', fromName };
     }
     if (callerRole === 'captain' && callerId === capId) {
         const userRoom = `user:${userId}`;
         const hasOnline = Boolean(ride.user?.socketId || io?.sockets?.adapter?.rooms?.get(userRoom)?.size);
-        if (!hasOnline) return { error: 'Rider is currently offline' };
-        const fromName = `${ride.captain.fullname?.firstname || ''} ${ride.captain.fullname?.lastname || ''}`.trim() || 'Captain';
+        if (!hasOnline) return { error: 'Yatri is currently offline' };
+        const fromName = `${ride.captain.fullname?.firstname || ''} ${ride.captain.fullname?.lastname || ''}`.trim() || 'Sarathi';
         return { targetRoom: userRoom, targetSocketId: ride.user?.socketId, fromRole: 'captain', fromName };
     }
     return { error: 'Not authorized for this ride call' };
@@ -93,7 +91,7 @@ const lastHeadingByCaptain = new Map();
 function isValidCoordPair(lat, lng) {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
     if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
-    if (lat === 0 && lng === 0) return false; // reject Null Island emulator/browser glitches
+    if (lat === 0 && lng === 0) return false;
     return true;
 }
 
@@ -114,15 +112,18 @@ async function broadcastCaptainLocation({
     }
 
     const capKey = String(captainId);
-    const prevCaptain = await captainModel.findById(captainId).lean();
+    const [prevSnap, prevCaptain] = await Promise.all([
+        mongoLogs.getCaptainSnapshot(capKey),
+        captainsRepo.findById(capKey, { includePayouts: false }),
+    ]);
+
+    const prevLoc = prevSnap?.location?.ltd != null ? prevSnap.location : prevCaptain?.location;
     const prevCoords =
-        prevCaptain?.location?.ltd != null && prevCaptain?.location?.lng != null
-            ? [prevCaptain.location.ltd, prevCaptain.location.lng]
-            : null;
+        prevLoc?.ltd != null && prevLoc?.lng != null ? [prevLoc.ltd, prevLoc.lng] : null;
     const movedKm = prevCoords ? computeDistanceKm(prevCoords, [latNum, lngNum]) : 0;
     const cachedHeading =
         lastHeadingByCaptain.get(capKey) ??
-        (Number.isFinite(prevCaptain?.location?.heading) ? prevCaptain.location.heading : 0);
+        (Number.isFinite(prevLoc?.heading) ? prevLoc.heading : 0);
     const resolvedHeading =
         heading != null && Number.isFinite(Number(heading)) && Number(heading) > 0
             ? Math.round(Number(heading))
@@ -131,24 +132,37 @@ async function broadcastCaptainLocation({
             : cachedHeading;
     lastHeadingByCaptain.set(capKey, resolvedHeading);
 
-    const accNum = accuracy != null && Number.isFinite(Number(accuracy)) ? Math.round(Number(accuracy)) : null;
+    const accNum =
+        accuracy != null && Number.isFinite(Number(accuracy)) ? Math.round(Number(accuracy)) : null;
     const nowMs = Date.now();
+    const updatedAt = new Date(nowMs);
 
-    await captainModel.findByIdAndUpdate(captainId, {
-        location: {
+    const activeRide = rideDoc || (await ridesRepo.findActiveForCaptain(capKey));
+
+    // Persist high-frequency GPS trail + live 2dsphere snapshot in MongoDB AND latest coords in PostgreSQL
+    await Promise.all([
+        mongoLogs.recordGpsPing({
+            captainId: capKey,
+            rideId: activeRide?._id || null,
             ltd: latNum,
             lng: lngNum,
             heading: resolvedHeading,
             accuracyM: accNum,
-            updatedAt: new Date(nowMs),
-        },
-        geoLocation: {
-            type: 'Point',
-            coordinates: [lngNum, latNum], // GeoJSON expects [lng, ltd]
-        },
-    });
+            updatedAt,
+            vehicle: prevCaptain?.vehicle || null,
+            status: prevCaptain?.status || null,
+            firstname: prevCaptain?.fullname?.firstname ?? null,
+            rating: prevCaptain?.rating ?? null,
+        }),
+        captainsRepo.updateLastLocation(capKey, {
+            ltd: latNum,
+            lng: lngNum,
+            heading: resolvedHeading,
+            accuracyM: accNum,
+            updatedAt,
+        }),
+    ]);
 
-    // Always broadcast live fleet marker movement to connected riders (even before a ride is booked)
     if (io) {
         io.emit('captain-moved', {
             captainId: capKey,
@@ -163,17 +177,10 @@ async function broadcastCaptainLocation({
     const lastLog = gpsLogThrottle.get(capKey) || 0;
     if (nowMs - lastLog > 10000) {
         gpsLogThrottle.set(capKey, nowMs);
-        console.log(`[GPS] captain:${capKey.slice(-5)} -> ${latNum.toFixed(5)},${lngNum.toFixed(5)} (moved ${Math.round(movedKm * 1000)}m${accNum != null ? `, ±${accNum}m` : ''})`);
+        console.log(
+            `[GPS] captain:${capKey.slice(-5)} -> ${latNum.toFixed(5)},${lngNum.toFixed(5)} (moved ${Math.round(movedKm * 1000)}m${accNum != null ? `, ±${accNum}m` : ''})`
+        );
     }
-
-    const activeRide =
-        rideDoc ||
-        (await rideModel
-            .findOne({
-                captain: captainId,
-                status: { $in: ['accepted', 'arrived', 'ongoing'] },
-            })
-            .populate('user'));
 
     if (!activeRide?.user) return null;
 
@@ -183,16 +190,14 @@ async function broadcastCaptainLocation({
             : activeRide.pickupPlace?.coords;
 
     const rawDistKm =
-        targetCoords?.length === 2
-            ? computeDistanceKm([latNum, lngNum], targetCoords)
-            : null;
+        targetCoords?.length === 2 ? computeDistanceKm([latNum, lngNum], targetCoords) : null;
     const distKm = rawDistKm != null ? Number(rawDistKm.toFixed(2)) : null;
     const distanceM = rawDistKm != null ? Math.round(rawDistKm * 1000) : null;
-    const etaMin = rawDistKm != null ? Math.max(0, Math.ceil((rawDistKm * 1.25 / speedKmh) * 60)) : null;
+    const etaMin = rawDistKm != null ? Math.max(0, Math.ceil(((rawDistKm * 1.25) / speedKmh) * 60)) : null;
 
     const payload = {
         rideId: String(activeRide._id),
-        captainId: String(captainId),
+        captainId: capKey,
         location: { ltd: latNum, lng: lngNum },
         heading: resolvedHeading,
         distanceKm: distKm,
@@ -207,11 +212,11 @@ async function broadcastCaptainLocation({
         const riderId = String(activeRide.user._id || activeRide.user);
         io.to(`user:${riderId}`).emit('captain-location-update', payload);
     }
-
     return payload;
 }
 
-const LOCAL_LAN_ORIGIN_RE = /^https?:\/\/(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$/;
+const LOCAL_LAN_ORIGIN_RE =
+    /^https?:\/\/(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$/;
 
 function initializeSocket(server) {
     if (io) return io;
@@ -239,24 +244,20 @@ function initializeSocket(server) {
         },
     });
 
-    // Strict JWT handshake verification — zero unauthenticated socket hijacking
     io.use(async (socket, next) => {
         try {
             const token = extractSocketToken(socket);
-            if (!token) {
-                return next(new Error('Unauthorized: missing socket token'));
-            }
-            const blacklisted = await blacklistTokenModel.findOne({ token });
-            if (blacklisted) {
+            if (!token) return next(new Error('Unauthorized: missing socket token'));
+            if (await tokensRepo.isBlacklisted(token)) {
                 return next(new Error('Unauthorized: token revoked'));
             }
             const decoded = jwt.verify(token, process.env.JWT_SECRET);
             const role = decoded.role === 'captain' ? 'captain' : 'user';
             if (role === 'captain') {
-                const cap = await captainModel.findById(decoded._id).select('_id');
+                const cap = await captainsRepo.findById(decoded._id, { includePayouts: false });
                 if (!cap) return next(new Error('Unauthorized: captain not found'));
             } else {
-                const usr = await userModel.findById(decoded._id).select('_id');
+                const usr = await usersRepo.findById(decoded._id, { includeTx: false });
                 if (!usr) return next(new Error('Unauthorized: user not found'));
             }
             socket.authUser = { id: String(decoded._id), role };
@@ -273,15 +274,13 @@ function initializeSocket(server) {
         const syncPresence = async () => {
             if (authRole === 'user') {
                 socket.join(`user:${authId}`);
-                await userModel.findByIdAndUpdate(authId, { socketId: socket.id });
+                await usersRepo.updateSocketId(authId, socket.id);
             } else {
                 socket.join(`captain:${authId}`);
-                // Never force an intentionally Offline captain back Online on page reload
-                const cap = await captainModel.findByIdAndUpdate(
-                    authId,
-                    { socketId: socket.id },
-                    { new: true }
-                );
+                await captainsRepo.updateSocketId(authId, socket.id);
+                const cap = await captainsRepo.findById(authId, { includePayouts: false });
+                if (cap) await mongoLogs.syncCaptainSnapshot(cap).catch(() => {});
+
                 for (const room of socket.rooms) {
                     if (room.startsWith('captains-type:')) socket.leave(room);
                 }
@@ -289,7 +288,12 @@ function initializeSocket(server) {
                     socket.join('captains-online');
                     const vType = canonicalVehicleType(cap.vehicle?.vehicleType);
                     if (vType) socket.join(`captains-type:${vType}`);
-                    if (cap.location?.ltd != null && cap.location?.lng != null && io && isValidCoordPair(cap.location.ltd, cap.location.lng)) {
+                    if (
+                        cap.location?.ltd != null &&
+                        cap.location?.lng != null &&
+                        io &&
+                        isValidCoordPair(cap.location.ltd, cap.location.lng)
+                    ) {
                         io.emit('captain-moved', {
                             captainId: String(authId),
                             location: { ltd: cap.location.ltd, lng: cap.location.lng },
@@ -307,7 +311,6 @@ function initializeSocket(server) {
 
         syncPresence().catch((err) => console.error('Socket presence error:', err.message));
 
-        // Kept for compatibility, but strictly scoped to verified socket.authUser (cannot spoof userId/role)
         socket.on('join', async () => {
             try {
                 await syncPresence();
@@ -319,30 +322,20 @@ function initializeSocket(server) {
         socket.on('update-location-captain', async (data) => {
             try {
                 if (authRole !== 'captain') {
-                    return socket.emit('error', { message: 'Only captains can broadcast GPS location' });
+                    return socket.emit('error', { message: 'Only sarathis can broadcast GPS location' });
                 }
                 const { location, heading, accuracy, progress } = data || {};
                 const ltd = Number(location?.ltd);
                 const lng = Number(location?.lng);
-
                 if (!Number.isFinite(ltd) || !Number.isFinite(lng)) {
                     return socket.emit('error', { message: 'Invalid location data' });
                 }
-
-                await broadcastCaptainLocation({
-                    captainId: authId,
-                    ltd,
-                    lng,
-                    heading,
-                    accuracy,
-                    progress,
-                });
+                await broadcastCaptainLocation({ captainId: authId, ltd, lng, heading, accuracy, progress });
             } catch (err) {
                 console.error('Socket location update error:', err.message);
             }
         });
 
-        // Real peer-to-peer WebRTC masked audio call signalling (strictly restricted to ride participants)
         socket.on('call:offer', async ({ rideId, sdp } = {}) => {
             try {
                 const peer = await resolveCallPeer(rideId, socket);
@@ -431,17 +424,15 @@ function initializeSocket(server) {
         socket.on('disconnect', async () => {
             try {
                 if (authRole === 'user') {
-                    await userModel.findOneAndUpdate({ _id: authId, socketId: socket.id }, { socketId: null });
+                    await usersRepo.updateSocketId(authId, null, { onlyIfCurrentSocket: socket.id });
                 } else {
                     const remaining = io?.sockets?.adapter?.rooms?.get(`captain:${authId}`)?.size || 0;
                     if (remaining === 0) {
-                        const cap = await captainModel.findOneAndUpdate(
-                            { _id: authId, socketId: socket.id },
-                            { socketId: null },
-                            { new: true }
-                        );
-                        if (cap && io) {
-                            io.emit('captain-disconnected', { captainId: String(cap._id) });
+                        const cleared = await captainsRepo.updateSocketId(authId, null, {
+                            onlyIfCurrentSocket: socket.id,
+                        });
+                        if (cleared && io) {
+                            io.emit('captain-disconnected', { captainId: String(authId) });
                         }
                     }
                 }
@@ -510,7 +501,12 @@ const syncCaptainStatusRooms = (captainId, status, vehicleType, location = null)
             }
         }
     }
-    if (status === 'active' && location?.ltd != null && location?.lng != null && isValidCoordPair(location.ltd, location.lng)) {
+    if (
+        status === 'active' &&
+        location?.ltd != null &&
+        location?.lng != null &&
+        isValidCoordPair(location.ltd, location.lng)
+    ) {
         io.emit('captain-moved', {
             captainId: String(captainId),
             location: { ltd: location.ltd, lng: location.lng },

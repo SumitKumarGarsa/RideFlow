@@ -55,7 +55,7 @@ router.patch('/documents', authMiddleware.authCaptain, captainController.updateD
 router.post(
     '/message/:rideId',
     authMiddleware.authCaptain,
-    param('rideId').isMongoId().withMessage('Invalid ride id'),
+    param('rideId').isUUID().withMessage('Invalid ride id'),
     captainController.sendCaptainMessage
 );
 router.get('/logout', authMiddleware.authCaptain, captainController.logoutCaptain);

@@ -1,11 +1,16 @@
 const { validationResult } = require('express-validator');
-const captainModel = require('../models/captain.model');
-const rideModel = require('../models/ride.model');
-const captainService = require('../services/captain.service');
-const rideService = require('../services/ride.service');
-const blacklistTokenModel = require('../models/blacklistToken.model');
+const captainsRepo = require('../db/repos/captains.repo');
+const ridesRepo = require('../db/repos/rides.repo');
+const tokensRepo = require('../db/repos/tokens.repo');
+const mongoLogs = require('../db/repos/mongoLogs.repo');
 const { extractToken } = require('../middlewares/auth.middleware');
-const { sendToUser, syncCaptainVehicleRoom, syncCaptainStatusRooms, broadcastCaptainLocation, isValidCoordPair } = require('../socket');
+const {
+    sendToUser,
+    syncCaptainVehicleRoom,
+    syncCaptainStatusRooms,
+    broadcastCaptainLocation,
+    isValidCoordPair,
+} = require('../socket');
 const { expandVehicleTypes } = require('../utils/vehicleTypes');
 
 const COOKIE_OPTS = {
@@ -24,17 +29,17 @@ module.exports.registerCaptain = async (req, res, next) => {
 
         const { fullname, email, password, vehicle } = req.body;
         const normalizedEmail = email.toLowerCase().trim();
-        const exists = await captainModel.findOne({ email: normalizedEmail });
+        const exists = await captainsRepo.findByEmail(normalizedEmail, { includePayouts: false });
         if (exists) {
             return res.status(400).json({ message: 'Captain already exists' });
         }
 
-        const hashedPassword = await captainModel.hashPassword(password);
-        const captain = await captainService.createCaptain({
+        const passwordHash = await captainsRepo.hashPassword(password);
+        const captain = await captainsRepo.create({
             firstname: fullname.firstname,
             lastname: fullname.lastname || '',
             email: normalizedEmail,
-            password: hashedPassword,
+            passwordHash,
             color: vehicle.color,
             plate: vehicle.plate,
             capacity: vehicle.capacity,
@@ -42,9 +47,10 @@ module.exports.registerCaptain = async (req, res, next) => {
             model: vehicle.model,
         });
 
-        const token = captain.generateAuthToken();
+        await mongoLogs.syncCaptainSnapshot(captain).catch(() => {});
+        const token = captainsRepo.generateAuthToken(captain._id);
         res.cookie('token', token, COOKIE_OPTS);
-        return res.status(201).json({ token, captain: captain.toSafeJSON() });
+        return res.status(201).json({ token, captain });
     } catch (err) {
         return next(err);
     }
@@ -58,35 +64,30 @@ module.exports.loginCaptain = async (req, res, next) => {
         }
 
         const { email, password } = req.body;
-        const captain = await captainModel
-            .findOne({ email: email.toLowerCase().trim() })
-            .select('+password');
+        const captain = await captainsRepo.findByEmail(email, { includePassword: true });
         if (!captain) {
             return res.status(401).json({ message: 'Invalid email or password' });
         }
-
-        const isMatch = await captain.comparePassword(password);
-        if (!isMatch) {
+        const ok = await captainsRepo.comparePassword(password, captain.password);
+        if (!ok) {
             return res.status(401).json({ message: 'Invalid email or password' });
         }
 
-        const token = captain.generateAuthToken();
+        delete captain.password;
+        const token = captainsRepo.generateAuthToken(captain._id);
         res.cookie('token', token, COOKIE_OPTS);
-        return res.status(200).json({ token, captain: captain.toSafeJSON() });
+        return res.status(200).json({ token, captain });
     } catch (err) {
         return next(err);
     }
 };
 
 module.exports.getCaptainProfile = async (req, res) => {
-    return res.status(200).json({ captain: req.captain.toSafeJSON() });
+    return res.status(200).json({ captain: req.captain });
 };
 
 module.exports.updateCaptainProfile = async (req, res, next) => {
     try {
-        const captain = await captainModel.findById(req.captain._id);
-        if (!captain) return res.status(404).json({ message: 'Captain not found' });
-
         const {
             fullname,
             email,
@@ -100,29 +101,12 @@ module.exports.updateCaptainProfile = async (req, res, next) => {
             preferences,
             vehicle,
         } = req.body;
-        if (fullname?.firstname !== undefined) {
-            const first = String(fullname.firstname || '').trim();
-            if (first.length < 2) {
-                return res.status(400).json({ message: 'First name must be at least 2 characters long' });
-            }
-            captain.fullname.firstname = first;
+
+        if (fullname?.firstname !== undefined && String(fullname.firstname || '').trim().length < 2) {
+            return res.status(400).json({ message: 'First name must be at least 2 characters long' });
         }
-        if (typeof fullname?.lastname === 'string') captain.fullname.lastname = fullname.lastname.trim();
-        if (email !== undefined) {
-            const normalizedEmail = String(email || '').toLowerCase().trim();
-            if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
-                return res.status(400).json({ message: 'Please enter a valid email address' });
-            }
-            if (normalizedEmail !== captain.email) {
-                const exists = await captainModel.findOne({ email: normalizedEmail, _id: { $ne: captain._id } });
-                if (exists) {
-                    return res.status(409).json({ message: 'Email is already in use by another captain' });
-                }
-                captain.email = normalizedEmail;
-            }
-        }
-        if (phone !== undefined) {
-            captain.phone = String(phone || '').trim().slice(0, 20);
+        if (email !== undefined && !/^\S+@\S+\.\S+$/.test(String(email || '').toLowerCase().trim())) {
+            return res.status(400).json({ message: 'Please enter a valid email address' });
         }
         if (avatar !== undefined) {
             const img = String(avatar || '');
@@ -132,27 +116,8 @@ module.exports.updateCaptainProfile = async (req, res, next) => {
             if (img.length > 350000) {
                 return res.status(400).json({ message: 'Avatar image is too large (max ~250 KB)' });
             }
-            captain.avatar = img;
         }
-        if (city !== undefined) {
-            captain.city = String(city || '').trim().slice(0, 80);
-        }
-        if (bio !== undefined) {
-            captain.bio = String(bio || '').trim().slice(0, 220);
-        }
-        if (Array.isArray(languages)) {
-            captain.languages = languages
-                .map((l) => String(l || '').trim())
-                .filter(Boolean)
-                .slice(0, 8);
-        }
-        if (emergencyContact && typeof emergencyContact === 'object') {
-            captain.emergencyContact = {
-                name: String(emergencyContact.name || '').trim().slice(0, 80),
-                relation: String(emergencyContact.relation || 'Family').trim().slice(0, 40),
-                phone: String(emergencyContact.phone || '').trim().slice(0, 20),
-            };
-        }
+        let cleanPayout;
         if (payoutDetails && typeof payoutDetails === 'object') {
             const upi = String(payoutDetails.upiId || '').trim().slice(0, 80);
             if (upi && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(upi)) {
@@ -162,46 +127,53 @@ module.exports.updateCaptainProfile = async (req, res, next) => {
             if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
                 return res.status(400).json({ message: 'Please enter a valid 11-character IFSC code' });
             }
-            const accRaw = String(payoutDetails.accountLast4 || '').replace(/\D/g, '');
-            captain.payoutDetails = {
+            cleanPayout = {
                 accountHolder: String(payoutDetails.accountHolder || '').trim().slice(0, 80),
                 upiId: upi,
                 bankName: String(payoutDetails.bankName || '').trim().slice(0, 80),
-                accountLast4: accRaw.slice(-4),
+                accountLast4: String(payoutDetails.accountLast4 || '').replace(/\D/g, '').slice(-4),
                 ifsc,
             };
         }
-        if (preferences && typeof preferences === 'object') {
-            const keys = ['acceptCash', 'acceptRentals', 'acceptOutstation', 'nightShift', 'longTripsOnly', 'voiceAlerts'];
-            captain.preferences = captain.preferences || {};
-            for (const k of keys) {
-                if (typeof preferences[k] === 'boolean') {
-                    captain.preferences[k] = preferences[k];
-                }
-            }
-        }
         if (vehicle) {
             const allowedTypes = ['moto', 'motorcycle', 'auto', 'ev', 'go', 'car', 'premier', 'xl'];
-            if (vehicle.model) captain.vehicle.model = String(vehicle.model).trim();
-            if (vehicle.color) captain.vehicle.color = String(vehicle.color).trim();
-            if (vehicle.plate) captain.vehicle.plate = String(vehicle.plate).toUpperCase().trim();
             if (vehicle.capacity != null) {
                 const capNum = Number(vehicle.capacity);
                 if (!Number.isInteger(capNum) || capNum < 1 || capNum > 12) {
                     return res.status(400).json({ message: 'Capacity must be a whole number between 1 and 12' });
                 }
-                captain.vehicle.capacity = capNum;
             }
-            if (vehicle.vehicleType) {
-                if (!allowedTypes.includes(vehicle.vehicleType)) {
-                    return res.status(400).json({ message: 'Invalid vehicle type' });
-                }
-                captain.vehicle.vehicleType = vehicle.vehicleType;
+            if (vehicle.vehicleType && !allowedTypes.includes(vehicle.vehicleType)) {
+                return res.status(400).json({ message: 'Invalid vehicle type' });
             }
         }
-        await captain.save();
-        syncCaptainVehicleRoom(captain._id, captain.vehicle?.vehicleType);
-        return res.status(200).json({ captain: captain.toSafeJSON() });
+
+        const result = await captainsRepo.updateProfile(req.captain._id, {
+            fullname,
+            email,
+            phone,
+            avatar,
+            city,
+            bio,
+            languages,
+            emergencyContact:
+                emergencyContact && typeof emergencyContact === 'object'
+                    ? {
+                          name: String(emergencyContact.name || '').trim().slice(0, 80),
+                          relation: String(emergencyContact.relation || 'Family').trim().slice(0, 40),
+                          phone: String(emergencyContact.phone || '').trim().slice(0, 20),
+                      }
+                    : undefined,
+            payoutDetails: cleanPayout,
+            preferences,
+            vehicle,
+        });
+        if (result.notFound) return res.status(404).json({ message: 'Captain not found' });
+        if (result.conflictEmail) return res.status(409).json({ message: 'Email is already in use by another sarathi' });
+
+        await mongoLogs.syncCaptainSnapshot(result.captain).catch(() => {});
+        syncCaptainVehicleRoom(result.captain._id, result.captain.vehicle?.vehicleType);
+        return res.status(200).json({ captain: result.captain });
     } catch (err) {
         return next(err);
     }
@@ -210,13 +182,10 @@ module.exports.updateCaptainProfile = async (req, res, next) => {
 module.exports.updateCaptainStatus = async (req, res, next) => {
     try {
         const status = req.body.status === 'active' ? 'active' : 'inactive';
-        const captain = await captainModel.findByIdAndUpdate(
-            req.captain._id,
-            { status },
-            { new: true }
-        );
+        const captain = await captainsRepo.updateStatus(req.captain._id, status);
+        await mongoLogs.syncCaptainSnapshot(captain).catch(() => {});
         syncCaptainStatusRooms(captain._id, status, captain.vehicle?.vehicleType, captain.location);
-        return res.status(200).json({ captain: captain.toSafeJSON() });
+        return res.status(200).json({ captain });
     } catch (err) {
         return next(err);
     }
@@ -229,7 +198,7 @@ module.exports.updateCaptainLocation = async (req, res, next) => {
             return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
         }
         const { location, heading, accuracy, progress } = req.body || {};
-        if (!isValidCoordPair(Number(location.ltd), Number(location.lng))) {
+        if (!location || !isValidCoordPair(Number(location.ltd), Number(location.lng))) {
             return res.status(400).json({ message: 'Invalid GPS coordinates' });
         }
         const payload = await broadcastCaptainLocation({
@@ -249,23 +218,8 @@ module.exports.updateCaptainLocation = async (req, res, next) => {
 module.exports.getPendingRides = async (req, res, next) => {
     try {
         const matchingTypes = expandVehicleTypes(req.captain.vehicle?.vehicleType);
-        const query = {
-            status: 'pending',
-            vehicleType: { $in: matchingTypes },
-        };
-        const rides = await rideModel
-            .find(query)
-            .sort({ createdAt: -1 })
-            .limit(20)
-            .populate('user');
-
-        return res.status(200).json({
-            rides: rides.map((r) => {
-                const obj = r.toObject();
-                delete obj.otp;
-                return obj;
-            }),
-        });
+        const rides = await ridesRepo.findPendingByVehicleTypes(matchingTypes, 20);
+        return res.status(200).json({ rides });
     } catch (err) {
         return next(err);
     }
@@ -273,18 +227,10 @@ module.exports.getPendingRides = async (req, res, next) => {
 
 module.exports.getActiveRideForCaptain = async (req, res, next) => {
     try {
-        const ride = await rideModel
-            .findOne({
-                captain: req.captain._id,
-                status: { $in: ['accepted', 'arrived', 'ongoing'] },
-            })
-            .sort({ updatedAt: -1 })
-            .populate('user');
-
+        const ride = await ridesRepo.findActiveForCaptain(req.captain._id);
         if (!ride) return res.status(200).json({ ride: null });
-        const obj = ride.toObject();
-        delete obj.otp;
-        return res.status(200).json({ ride: obj });
+        ride.chatMessages = await mongoLogs.getChatMessages(ride._id);
+        return res.status(200).json({ ride });
     } catch (err) {
         return next(err);
     }
@@ -292,19 +238,8 @@ module.exports.getActiveRideForCaptain = async (req, res, next) => {
 
 module.exports.getCaptainHistory = async (req, res, next) => {
     try {
-        const rides = await rideModel
-            .find({ captain: req.captain._id })
-            .sort({ createdAt: -1 })
-            .limit(50)
-            .populate('user');
-
-        return res.status(200).json({
-            rides: rides.map((r) => {
-                const obj = r.toObject();
-                delete obj.otp;
-                return obj;
-            }),
-        });
+        const rides = await ridesRepo.findHistoryForCaptain(req.captain._id, 50);
+        return res.status(200).json({ rides });
     } catch (err) {
         return next(err);
     }
@@ -312,12 +247,7 @@ module.exports.getCaptainHistory = async (req, res, next) => {
 
 module.exports.getCaptainEarnings = async (req, res, next) => {
     try {
-        const rides = await rideModel
-            .find({ captain: req.captain._id })
-            .sort({ createdAt: -1 })
-            .populate('user')
-            .lean();
-
+        const rides = await ridesRepo.findAllForCaptainEarnings(req.captain._id);
         const completed = rides.filter((r) => r.status === 'completed');
         const cancelled = rides.filter((r) => r.status === 'cancelled');
 
@@ -338,13 +268,10 @@ module.exports.getCaptainEarnings = async (req, res, next) => {
         const totalKm = Number(
             (completed.reduce((acc, r) => acc + (r.distance || 0), 0) / 1000).toFixed(1)
         );
-        const acceptanceRate = rides.length
-            ? Math.round((completed.length / rides.length) * 100)
-            : 0;
+        const acceptanceRate = rides.length ? Math.round((completed.length / rides.length) * 100) : 0;
         const withdrawnTotal = req.captain.withdrawnTotal || 0;
         const availableBalance = Math.max(0, totalEarnings - withdrawnTotal);
 
-        // Build 7-day bar chart series
         const days = [];
         for (let i = 6; i >= 0; i--) {
             const d = new Date();
@@ -400,23 +327,20 @@ module.exports.sendCaptainMessage = async (req, res, next) => {
         const text = String(req.body.text || '').trim().slice(0, 400);
         if (!text) return res.status(400).json({ message: 'Message text required' });
 
-        const existing = await rideModel.findById(req.params.rideId);
+        const existing = await ridesRepo.findById(req.params.rideId);
         if (!existing) return res.status(404).json({ message: 'Ride not found' });
-        if (!existing.captain || String(existing.captain) !== String(req.captain._id)) {
+        if (!existing.captain || String(existing.captain._id || existing.captain) !== String(req.captain._id)) {
             return res.status(403).json({ message: 'Forbidden: ride not assigned to this captain' });
         }
 
-        const { ride, msg } = await rideService.addChatMessage({
-            rideId: req.params.rideId,
+        // Chat stream stored in MongoDB
+        const msg = await mongoLogs.appendChatMessage({
+            rideId: existing._id,
             sender: 'captain',
             text,
         });
-
-        if (ride?.user) {
-            sendToUser(ride.user._id || ride.user, 'ride-message', {
-                rideId: ride._id,
-                msg,
-            });
+        if (existing.user) {
+            sendToUser(existing.user._id || existing.user, 'ride-message', { rideId: existing._id, msg });
         }
         return res.status(201).json({ msg });
     } catch (err) {
@@ -426,35 +350,17 @@ module.exports.sendCaptainMessage = async (req, res, next) => {
 
 module.exports.requestPayout = async (req, res, next) => {
     try {
-        const captain = await captainModel.findById(req.captain._id);
-        const completed = await rideModel.find({ captain: req.captain._id, status: 'completed' }).lean();
-        const totalEarnings = completed.reduce(
-            (acc, r) => acc + Math.max(0, Math.round((r.fare || 0) * 0.85) + (r.tip || 0)),
-            0
-        );
-        const prevWithdrawn = captain.withdrawnTotal || 0;
-        const available = Math.max(0, totalEarnings - prevWithdrawn);
-        if (available <= 0) {
-            return res.status(400).json({ message: 'No withdrawable balance available' });
-        }
-        const payout = {
-            id: `PO-${Date.now().toString().slice(-6)}`,
-            amount: available,
-            status: 'processed',
-            createdAt: new Date(),
-        };
-        const updated = await captainModel.findOneAndUpdate(
-            { _id: req.captain._id, withdrawnTotal: prevWithdrawn },
-            {
-                $inc: { withdrawnTotal: available },
-                $push: { payouts: { $each: [payout], $position: 0 } },
-            },
-            { new: true }
-        );
-        if (!updated) {
-            return res.status(409).json({ message: 'Payout already in progress, please retry' });
-        }
-        return res.status(201).json({ payout, captain: updated.toSafeJSON() });
+        const result = await captainsRepo.requestPayout(req.captain._id);
+        if (result.notFound) return res.status(404).json({ message: 'Captain not found' });
+        if (result.empty) return res.status(400).json({ message: 'No withdrawable balance available' });
+
+        await mongoLogs.logAudit({
+            eventType: 'payout.processed',
+            actorRole: 'captain',
+            actorId: req.captain._id,
+            payload: result.payout,
+        });
+        return res.status(201).json({ payout: result.payout, captain: result.captain });
     } catch (err) {
         return next(err);
     }
@@ -467,17 +373,12 @@ module.exports.updateDocuments = async (req, res, next) => {
         if (!key || cleanNumber.length < 4) {
             return res.status(400).json({ message: 'Enter a valid document number (min 4 chars)' });
         }
-        const captain = await captainModel.findById(req.captain._id);
-        const doc = captain.documents.find((d) => d.key === key);
-        if (!doc) {
-            return res.status(404).json({ message: 'Document type not found' });
-        }
-        doc.number = cleanNumber.toUpperCase();
-        doc.status = 'verified';
-        doc.updatedAt = new Date();
-        await captain.save();
-        syncCaptainVehicleRoom(captain._id, captain.vehicle?.vehicleType);
-        return res.status(200).json({ captain: captain.toSafeJSON() });
+        const result = await captainsRepo.updateDocument(req.captain._id, key, cleanNumber);
+        if (result.notFound) return res.status(404).json({ message: 'Captain not found' });
+        if (result.docNotFound) return res.status(404).json({ message: 'Document type not found' });
+
+        syncCaptainVehicleRoom(result.captain._id, result.captain.vehicle?.vehicleType);
+        return res.status(200).json({ captain: result.captain });
     } catch (err) {
         return next(err);
     }
@@ -490,18 +391,18 @@ module.exports.changeCaptainPassword = async (req, res, next) => {
             return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
         }
         const { currentPassword, newPassword } = req.body;
-        const captain = await captainModel.findById(req.captain._id).select('+password');
+        const captain = await captainsRepo.findById(req.captain._id, { includePassword: true });
         if (!captain) return res.status(404).json({ message: 'Captain not found' });
 
-        const ok = await captain.comparePassword(String(currentPassword || ''));
+        const ok = await captainsRepo.comparePassword(String(currentPassword || ''), captain.password);
         if (!ok) {
             return res.status(401).json({ message: 'Current password is incorrect' });
         }
         if (currentPassword === newPassword) {
             return res.status(400).json({ message: 'New password must be different from current password' });
         }
-        captain.password = await captainModel.hashPassword(String(newPassword));
-        await captain.save();
+        const hash = await captainsRepo.hashPassword(String(newPassword));
+        await captainsRepo.changePassword(req.captain._id, hash);
         return res.status(200).json({ message: 'Password updated successfully' });
     } catch (err) {
         return next(err);
@@ -511,13 +412,7 @@ module.exports.changeCaptainPassword = async (req, res, next) => {
 module.exports.logoutCaptain = async (req, res, next) => {
     try {
         const token = extractToken(req);
-        if (token) {
-            await blacklistTokenModel.findOneAndUpdate(
-                { token },
-                { token },
-                { upsert: true }
-            );
-        }
+        if (token) await tokensRepo.blacklist(token);
         res.clearCookie('token', { httpOnly: true, sameSite: 'lax' });
         return res.status(200).json({ message: 'Logout successfully' });
     } catch (err) {

@@ -394,7 +394,7 @@ export default function VehiclePage() {
                 <div className="flex items-center gap-2 text-[12.5px] text-[var(--ink-muted)] mt-0.5 flex-wrap tabular-nums">
                   <span className="inline-flex items-center gap-1 font-bold text-[var(--ink)]">
                     <Star className="w-3.5 h-3.5 fill-signal-dot text-signal-dot" />
-                    {captain?.rating || '4.9'}
+                    {captain?.rating > 0 ? captain.rating : 'New'}
                   </span>
                   <span>·</span>
                   <span className="uppercase font-semibold">{canonicalType(captain?.vehicle?.vehicleType)}</span>
