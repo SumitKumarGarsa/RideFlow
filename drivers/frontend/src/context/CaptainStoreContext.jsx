@@ -29,6 +29,7 @@ export function CaptainStoreProvider({ children }) {
   const [chatMessages, setChatMessages] = useState([]);
   const [livePos, setLivePos] = useState(null);
   const [isStreamingGps, setIsStreamingGps] = useState(false);
+  const [gpsState, setGpsState] = useState({ status: 'idle', accuracyM: null, lastSentAt: null, message: '' });
   const [toasts, setToasts] = useState([]);
   const [callState, setCallState] = useState(null);
   const [reviewTarget, setReviewTarget] = useState(null);
@@ -38,6 +39,9 @@ export function CaptainStoreProvider({ children }) {
 
   const socketRef = useRef(null);
   const watchIdRef = useRef(null);
+  const gpsIntervalRef = useRef(null);
+  const gpsRetryTimerRef = useRef(null);
+  const lastHttpGpsRef = useRef(0);
   const captainStatusRef = useRef(null);
   const startWatchGpsRef = useRef(null);
   const activeRideIdRef = useRef(null);
@@ -374,7 +378,20 @@ export function CaptainStoreProvider({ children }) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    if (gpsIntervalRef.current) {
+      clearInterval(gpsIntervalRef.current);
+      gpsIntervalRef.current = null;
+    }
+    if (gpsRetryTimerRef.current) {
+      clearTimeout(gpsRetryTimerRef.current);
+      gpsRetryTimerRef.current = null;
+    }
     setIsStreamingGps(false);
+    setGpsState((prev) =>
+      prev.status === 'blocked-http' || prev.status === 'denied'
+        ? prev
+        : { status: 'idle', accuracyM: null, lastSentAt: null, message: '' }
+    );
   }, []);
 
   const refreshData = useCallback(async () => {
@@ -609,6 +626,7 @@ export function CaptainStoreProvider({ children }) {
         setActiveRide(res.data);
         setPendingRides((prev) => prev.filter((r) => r._id !== rideId));
         setChatMessages(res.data.chatMessages || []);
+        startWatchGpsRef.current?.(false);
         toast('Ride accepted — drive to pickup!', 'transit');
       } catch (err) {
         toast(err.response?.data?.message || 'Could not accept ride', 'danger');
@@ -625,7 +643,6 @@ export function CaptainStoreProvider({ children }) {
   const markArrived = useCallback(async () => {
     if (!activeRide) return;
     try {
-      stopGpsStream();
       const res = await captainApi.markArrived(activeRide._id);
       setActiveRide(res.data);
       toast('Rider notified — ask for 4-digit PIN', 'transit');
@@ -633,7 +650,7 @@ export function CaptainStoreProvider({ children }) {
       toast(err.response?.data?.message || 'Could not mark arrived', 'danger');
       refreshData();
     }
-  }, [activeRide, stopGpsStream, toast, refreshData]);
+  }, [activeRide, toast, refreshData]);
 
   const startRide = useCallback(
     async (otp) => {
@@ -641,6 +658,7 @@ export function CaptainStoreProvider({ children }) {
       try {
         const res = await captainApi.startRide(activeRide._id, otp);
         setActiveRide(res.data);
+        startWatchGpsRef.current?.(false);
         toast('PIN verified · Trip started!', 'transit');
         return true;
       } catch (err) {
@@ -654,7 +672,6 @@ export function CaptainStoreProvider({ children }) {
   const endRide = useCallback(async () => {
     if (!activeRide) return;
     try {
-      stopGpsStream();
       const res = await captainApi.endRide(activeRide._id);
       const earned = Math.round((res.data.fare || 0) * 0.85);
       setReviewTarget(res.data);
@@ -666,7 +683,7 @@ export function CaptainStoreProvider({ children }) {
       toast(err.response?.data?.message || 'Could not complete trip', 'danger');
       refreshData();
     }
-  }, [activeRide, stopGpsStream, toast, refreshData]);
+  }, [activeRide, toast, refreshData]);
 
   const cancelActiveRide = useCallback(
     async ({ reason, review = '', reportedBehavior = false }) => {
@@ -744,34 +761,166 @@ export function CaptainStoreProvider({ children }) {
     [toast]
   );
 
-  // Real device GPS streaming via navigator.geolocation.watchPosition -> Socket.IO!
+  // Real device GPS streaming via watchPosition + active-ride high-accuracy pulse + HTTP fallback
+  const publishPosition = useCallback(
+    (position) => {
+      if (!captain?._id) return;
+      const { latitude, longitude, heading, accuracy } = position.coords;
+      const accM = Number.isFinite(accuracy) ? Math.round(accuracy) : null;
+      const now = Date.now();
+      setLivePos({ ltd: latitude, lng: longitude });
+      setGpsState({
+        status: 'live',
+        accuracyM: accM,
+        lastSentAt: now,
+        message: '',
+      });
+
+      const payload = {
+        userId: captain._id,
+        location: { ltd: latitude, lng: longitude },
+        heading: Number.isFinite(heading) ? Math.round(heading) : null,
+        accuracy: accM,
+      };
+
+      const sock = socketRef.current;
+      if (sock?.connected) {
+        sock.emit('update-location-captain', payload);
+      }
+      // Fallback HTTP sync whenever socket drops OR every 5s during an active ride
+      const needsHttpFallback =
+        !sock?.connected || (activeRideIdRef.current && now - lastHttpGpsRef.current >= 5000);
+      if (needsHttpFallback && getCaptainToken()) {
+        lastHttpGpsRef.current = now;
+        captainApi.updateLocation(payload).catch(() => {});
+      }
+    },
+    [captain?._id]
+  );
+
   const startWatchGps = useCallback(
-    (showToast = false) => {
-      if (!captain?._id || !socketRef.current || !navigator.geolocation) return;
-      if (watchIdRef.current != null) return;
+    (showToast = false, highAccuracy = true) => {
+      if (!captain?._id) return;
+      if (typeof window !== 'undefined' && !window.isSecureContext) {
+        const msg = `GPS blocked on plain HTTP (${window.location.origin}). Enable HTTPS or Chrome flag.`;
+        setGpsState({ status: 'blocked-http', accuracyM: null, lastSentAt: null, message: msg });
+        setIsStreamingGps(false);
+        if (showToast) toast(msg, 'danger');
+        return;
+      }
+      if (!navigator.geolocation) {
+        const msg = 'Geolocation is not supported in this browser.';
+        setGpsState({ status: 'error', accuracyM: null, lastSentAt: null, message: msg });
+        setIsStreamingGps(false);
+        if (showToast) toast(msg, 'danger');
+        return;
+      }
+      if (watchIdRef.current != null && highAccuracy) return;
+
+      if (watchIdRef.current != null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
 
       setIsStreamingGps(true);
-      if (showToast) toast('Broadcasting live device GPS…', 'transit');
+      setGpsState((prev) =>
+        prev.status === 'live'
+          ? prev
+          : { status: 'waiting', accuracyM: null, lastSentAt: null, message: 'Acquiring GPS fix…' }
+      );
+      if (showToast && highAccuracy) toast('Broadcasting live device GPS…', 'transit');
+
+      // Immediate coarse + fine fix so Rider sees captain pin without waiting
+      if (highAccuracy) {
+        navigator.geolocation.getCurrentPosition(
+          publishPosition,
+          () => {},
+          { enableHighAccuracy: false, maximumAge: 10000, timeout: 7000 }
+        );
+        navigator.geolocation.getCurrentPosition(
+          publishPosition,
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 0, timeout: 9000 }
+        );
+      }
 
       watchIdRef.current = navigator.geolocation.watchPosition(
-        (position) => {
-          const { latitude, longitude, heading } = position.coords;
-          setLivePos({ ltd: latitude, lng: longitude });
-          socketRef.current?.emit('update-location-captain', {
-            userId: captain._id,
-            location: { ltd: latitude, lng: longitude },
-            heading: Number.isFinite(heading) ? Math.round(heading) : null,
+        publishPosition,
+        (err) => {
+          if (err.code === 1) {
+            stopGpsStream();
+            const msg = 'Location permission denied. Allow Location in Chrome settings.';
+            setGpsState({ status: 'denied', accuracyM: null, lastSentAt: null, message: msg });
+            if (showToast) toast(msg, 'danger');
+            return;
+          }
+          // Temporarily use coarse Wi-Fi/cell fix indoors, then retry high-accuracy in 15s
+          if (highAccuracy && (err.code === 2 || err.code === 3)) {
+            startWatchGps(false, false);
+            if (!gpsRetryTimerRef.current) {
+              gpsRetryTimerRef.current = setTimeout(() => {
+                gpsRetryTimerRef.current = null;
+                if (captainStatusRef.current === 'active') {
+                  if (watchIdRef.current != null) {
+                    navigator.geolocation.clearWatch(watchIdRef.current);
+                    watchIdRef.current = null;
+                  }
+                  startWatchGps(false, true);
+                }
+              }, 15000);
+            }
+            return;
+          }
+          setGpsState({
+            status: 'error',
+            accuracyM: null,
+            lastSentAt: null,
+            message: err.message || 'GPS signal lost — retrying…',
           });
         },
-        (err) => {
-          stopGpsStream();
-          if (showToast) toast(`GPS unavailable: ${err.message}`, 'danger');
-        },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 5000 }
+        highAccuracy
+          ? { enableHighAccuracy: true, maximumAge: 1500, timeout: 15000 }
+          : { enableHighAccuracy: false, maximumAge: 4000, timeout: 20000 }
       );
+
+      // Android Chrome often throttles watchPosition during slow walking/short drives;
+      // pulse a fresh high-accuracy fix every 3.5s while online & visible
+      if (!gpsIntervalRef.current) {
+        gpsIntervalRef.current = setInterval(() => {
+          if (captainStatusRef.current !== 'active' || document.hidden) return;
+          if (!navigator.geolocation || !window.isSecureContext) return;
+          navigator.geolocation.getCurrentPosition(
+            publishPosition,
+            () => {},
+            {
+              enableHighAccuracy: true,
+              maximumAge: activeRideIdRef.current ? 0 : 3000,
+              timeout: 7000,
+            }
+          );
+        }, 3500);
+      }
     },
-    [captain?._id, stopGpsStream, toast]
+    [captain?._id, publishPosition, stopGpsStream, toast]
   );
+
+  // Immediately send fresh GPS fix when captain returns to the app/tab on mobile
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.hidden || captainStatusRef.current !== 'active') return;
+      if (!navigator.geolocation || !window.isSecureContext) return;
+      navigator.geolocation.getCurrentPosition(
+        publishPosition,
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 7000 }
+      );
+      if (watchIdRef.current == null) {
+        startWatchGpsRef.current?.(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [publishPosition]);
 
   const toggleStreamGps = useCallback(() => {
     if (isStreamingGps) {
@@ -788,9 +937,9 @@ export function CaptainStoreProvider({ children }) {
   }, [startWatchGps]);
 
   useEffect(() => {
-    if (captain?.status === 'active' && socketRef.current?.connected) {
+    if (captain?.status === 'active') {
       startWatchGps(false);
-    } else if (captain?.status !== 'active') {
+    } else {
       stopGpsStream();
     }
   }, [captain?.status, captain?._id, startWatchGps, stopGpsStream]);
@@ -811,6 +960,7 @@ export function CaptainStoreProvider({ children }) {
         chatMessages,
         livePos,
         isStreamingGps,
+        gpsState,
         toasts,
         toast,
         login,

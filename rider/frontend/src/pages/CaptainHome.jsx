@@ -44,7 +44,7 @@ const CaptainHome = () => {
         updateLocation()
 
         return () => clearInterval(locationInterval)
-    }, [])
+    }, [captain._id, socket])
 
     useEffect(() => {
         socket.on('new-ride', (data) => {

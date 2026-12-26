@@ -1,6 +1,7 @@
 import React, { createContext, useMemo, useEffect } from 'react';
 import { io } from 'socket.io-client';
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const SocketContext = createContext({ socket: null });
 
 const SocketProvider = ({ children }) => {

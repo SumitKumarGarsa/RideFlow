@@ -1,7 +1,12 @@
 const { validationResult } = require('express-validator');
 const rideService = require('../services/ride.service');
 const mapService = require('../services/maps.service');
-const { sendMessageToSocketId, broadcastToCaptainsOfType } = require('../socket');
+const {
+    sendToUser,
+    sendToCaptain,
+    broadcastToCaptainsOfType,
+    broadcastCaptainLocation,
+} = require('../socket');
 const { isVehicleMatch } = require('../utils/vehicleTypes');
 const rideModel = require('../models/ride.model');
 const captainModel = require('../models/captain.model');
@@ -42,11 +47,8 @@ module.exports.createRide = async (req, res, next) => {
                     : await mapService.getAddressCoordinate(ride.pickup);
                 const captainsInRadius = await mapService.getCaptainsInTheRadius(coords.ltd, coords.lng, 12);
                 captainsInRadius.forEach((captain) => {
-                    if (captain.socketId && isVehicleMatch(captain.vehicle?.vehicleType, ride.vehicleType)) {
-                        sendMessageToSocketId(captain.socketId, {
-                            event: 'new-ride',
-                            data: captainPayload,
-                        });
+                    if (isVehicleMatch(captain.vehicle?.vehicleType, ride.vehicleType)) {
+                        sendToCaptain(captain._id, 'new-ride', captainPayload);
                     }
                 });
             } catch (notifyErr) {
@@ -101,10 +103,17 @@ module.exports.confirmRide = async (req, res, next) => {
             captain: req.captain,
         });
 
-        sendMessageToSocketId(ride.user?.socketId, {
-            event: 'ride-confirmed',
-            data: ride,
-        });
+        sendToUser(ride.user?._id || ride.user, 'ride-confirmed', ride);
+
+        // Immediately share captain's current coordinates so rider sees marker right on accept
+        if (ride.captain?.location?.ltd != null && ride.captain?.location?.lng != null) {
+            broadcastCaptainLocation({
+                captainId: req.captain._id,
+                rideDoc: ride,
+                ltd: ride.captain.location.ltd,
+                lng: ride.captain.location.lng,
+            }).catch(() => {});
+        }
 
         // Remove this ride from every matching captain's pending queue immediately
         broadcastToCaptainsOfType(ride.vehicleType, 'ride-taken', {
@@ -129,10 +138,7 @@ module.exports.markArrived = async (req, res, next) => {
             captain: req.captain,
         });
 
-        sendMessageToSocketId(ride.user?.socketId, {
-            event: 'ride-arrived',
-            data: ride,
-        });
+        sendToUser(ride.user?._id || ride.user, 'ride-arrived', ride);
 
         return res.status(200).json(ride);
     } catch (err) {
@@ -154,10 +160,7 @@ module.exports.startRide = async (req, res, next) => {
             captain: req.captain,
         });
 
-        sendMessageToSocketId(ride.user?.socketId, {
-            event: 'ride-started',
-            data: ride,
-        });
+        sendToUser(ride.user?._id || ride.user, 'ride-started', ride);
 
         return res.status(200).json(ride);
     } catch (err) {
@@ -176,10 +179,7 @@ module.exports.endRide = async (req, res, next) => {
             captain: req.captain,
         });
 
-        sendMessageToSocketId(ride.user?.socketId, {
-            event: 'ride-ended',
-            data: ride,
-        });
+        sendToUser(ride.user?._id || ride.user, 'ride-ended', ride);
 
         return res.status(200).json(ride);
     } catch (err) {
@@ -195,10 +195,11 @@ module.exports.cancelRide = async (req, res, next) => {
             reason: req.body.reason,
         });
 
-        if (ride.captain?.socketId) {
-            sendMessageToSocketId(ride.captain.socketId, {
-                event: 'ride-cancelled',
-                data: { rideId: ride._id, reason: ride.cancelReason, cancelledBy: 'rider' },
+        if (ride.captain) {
+            sendToCaptain(ride.captain._id || ride.captain, 'ride-cancelled', {
+                rideId: ride._id,
+                reason: ride.cancelReason,
+                cancelledBy: 'rider',
             });
         }
         return res.status(200).json({ ride });
@@ -221,14 +222,11 @@ module.exports.captainCancelRide = async (req, res, next) => {
             reportedBehavior: req.body.reportedBehavior,
         });
 
-        if (ride.user?.socketId) {
-            sendMessageToSocketId(ride.user.socketId, {
-                event: 'ride-cancelled',
-                data: {
-                    rideId: ride._id,
-                    reason: ride.cancelReason,
-                    cancelledBy: 'captain',
-                },
+        if (ride.user) {
+            sendToUser(ride.user._id || ride.user, 'ride-cancelled', {
+                rideId: ride._id,
+                reason: ride.cancelReason,
+                cancelledBy: 'captain',
             });
         }
         return res.status(200).json({ ride });
@@ -355,10 +353,10 @@ module.exports.sendMessage = async (req, res, next) => {
             text: req.body.text,
         });
 
-        if (ride?.captain?.socketId) {
-            sendMessageToSocketId(ride.captain.socketId, {
-                event: 'ride-message',
-                data: { rideId: ride._id, msg },
+        if (ride?.captain) {
+            sendToCaptain(ride.captain._id || ride.captain, 'ride-message', {
+                rideId: ride._id,
+                msg,
             });
         }
         return res.status(201).json({ msg });

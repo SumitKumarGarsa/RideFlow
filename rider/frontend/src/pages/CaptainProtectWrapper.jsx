@@ -9,7 +9,7 @@ const CaptainProtectWrapper = ({
 
     const token = localStorage.getItem('token')
     const navigate = useNavigate()
-    const { captain, setCaptain } = useContext(CaptainDataContext)
+    const { setCaptain } = useContext(CaptainDataContext)
     const [ isLoading, setIsLoading ] = useState(true)
 
 
@@ -18,6 +18,7 @@ const CaptainProtectWrapper = ({
     useEffect(() => {
         if (!token) {
             navigate('/captain-login')
+            return
         }
 
         axios.get(`${import.meta.env.VITE_BASE_URL}/captains/profile`, {
@@ -30,12 +31,12 @@ const CaptainProtectWrapper = ({
                 setIsLoading(false)
             }
         })
-            .catch(err => {
+            .catch(() => {
 
                 localStorage.removeItem('token')
                 navigate('/captain-login')
             })
-    }, [ token ])
+    }, [ token, navigate, setCaptain ])
 
     
 

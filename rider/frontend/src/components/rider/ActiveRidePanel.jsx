@@ -40,7 +40,17 @@ export default function ActiveRidePanel({
     ? liveCaptainLocation?.etaMin ??
       Math.max(1, Math.ceil((1 - (activeRide.progress || 0)) * activeRide.durationMin))
     : liveCaptainLocation?.etaMin ?? activeRide.etaToPickupMin;
-  const remainingKm = liveCaptainLocation?.distanceKm;
+  const remainingM = Number.isFinite(liveCaptainLocation?.distanceM)
+    ? liveCaptainLocation.distanceM
+    : liveCaptainLocation?.distanceKm != null
+    ? Math.round(liveCaptainLocation.distanceKm * 1000)
+    : null;
+  const distText =
+    remainingM != null
+      ? remainingM < 1000
+        ? `${remainingM} m away`
+        : `${(remainingM / 1000).toFixed(2)} km away`
+      : null;
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -78,12 +88,12 @@ export default function ActiveRidePanel({
           {liveCaptainLocation?.offline && (isArriving || isOngoing) ? (
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-signal mt-0.5">
               <Radio className="w-3 h-3" />
-              <span>Captain GPS offline · waiting to reconnect</span>
+              <span>Captain reconnecting · keeping last live GPS</span>
             </div>
-          ) : remainingKm != null && (isArriving || isOngoing) ? (
+          ) : distText && (isArriving || isOngoing) ? (
             <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-transit mt-0.5 tabular-nums">
               <Radio className="w-3 h-3 animate-pulse" />
-              <span>LIVE GPS · {remainingKm.toFixed(2)} km away</span>
+              <span>LIVE GPS · {distText}</span>
             </div>
           ) : null}
         </div>

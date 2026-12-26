@@ -148,6 +148,7 @@ export function RiderStoreProvider({ children }) {
 
   const [nearbyCaptains, setNearbyCaptains] = useState([]);
   const [liveCaptainLocation, setLiveCaptainLocation] = useState(null);
+  const [lastMovedCaptain, setLastMovedCaptain] = useState(null);
   const [activeRide, setActiveRide] = useState(null);
   const [chatMessages, setChatMessages] = useState([]);
 
@@ -178,6 +179,7 @@ export function RiderStoreProvider({ children }) {
   const socketRef = useRef(null);
   const activeRideCaptainIdRef = useRef(null);
   const activeRideIdRef = useRef(null);
+  const lastLocationPacketAtRef = useRef(0);
   const pcRef = useRef(null);
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
@@ -715,6 +717,7 @@ export function RiderStoreProvider({ children }) {
 
     s.on('captain-location-update', (payload) => {
       if (!payload?.location) return;
+      lastLocationPacketAtRef.current = Date.now();
       setLiveCaptainLocation(payload);
       setActiveRide((prev) => {
         if (!prev) return prev;
@@ -729,6 +732,34 @@ export function RiderStoreProvider({ children }) {
       });
     });
 
+    // Real-time fleet marker movement (even on idle map before booking!)
+    s.on('captain-moved', (payload) => {
+      if (!payload?.captainId || !payload?.location) return;
+      setLastMovedCaptain(payload);
+      setNearbyCaptains((prev) => {
+        const idx = prev.findIndex((c) => String(c._id) === String(payload.captainId));
+        if (idx === -1) {
+          return [
+            ...prev,
+            {
+              _id: payload.captainId,
+              location: payload.location,
+              heading: payload.heading || 0,
+              vehicle: { vehicleType: payload.vehicleType || 'go' },
+              status: 'active',
+            },
+          ];
+        }
+        const next = prev.slice();
+        next[idx] = {
+          ...next[idx],
+          location: payload.location,
+          heading: payload.heading || 0,
+        };
+        return next;
+      });
+    });
+
     // Remove captain marker cleanly on disconnect (same lifecycle as Leaflet/Socket.IO tracker)
     s.on('captain-disconnected', ({ captainId }) => {
       if (!captainId) return;
@@ -738,16 +769,64 @@ export function RiderStoreProvider({ children }) {
       }
     });
 
-    // Keep nearby active captains synced from MongoDB
+    // Keep nearby active captains synced from MongoDB while preserving live headings
     const capPoll = setInterval(() => {
       riderApi
         .getNearbyCaptains()
-        .then((res) => setNearbyCaptains(res.data.captains || []))
+        .then((res) => {
+          const fresh = res.data.captains || [];
+          setNearbyCaptains((prev) => {
+            const headingMap = new Map(prev.map((c) => [String(c._id), c.heading || 0]));
+            return fresh.map((c) => ({ ...c, heading: c.heading || headingMap.get(String(c._id)) || 0 }));
+          });
+        })
         .catch(() => {});
     }, 10000);
 
+    // Fallback sync for active ride location if Socket.IO packets pause > 5s (mobile network blip)
+    const activePoll = setInterval(() => {
+      if (!activeRideIdRef.current) return;
+      if (Date.now() - lastLocationPacketAtRef.current < 5000) return;
+      riderApi
+        .getActiveRide()
+        .then((res) => {
+          const doc = res.data?.ride;
+          if (!doc) return;
+          const mapped = mapServerRideToUi(doc);
+          if (mapped) {
+            setActiveRide((prev) =>
+              prev && prev._id === mapped._id && prev.status !== mapped.status
+                ? { ...prev, status: mapped.status, progress: mapped.progress }
+                : prev
+            );
+          }
+          if (mapped?.captainLocation) {
+            setLiveCaptainLocation((prev) => {
+              const unchanged =
+                prev?.location?.ltd === mapped.captainLocation.ltd &&
+                prev?.location?.lng === mapped.captainLocation.lng &&
+                !prev?.offline;
+              if (unchanged) return prev;
+              return {
+                rideId: mapped._id,
+                captainId: mapped.captain?.id,
+                location: mapped.captainLocation,
+                heading: prev?.heading || 0,
+                distanceKm: prev?.distanceKm ?? null,
+                distanceM: prev?.distanceM ?? null,
+                etaMin: prev?.etaMin ?? null,
+                progress: mapped.progress,
+                updatedAt: Date.now(),
+              };
+            });
+          }
+        })
+        .catch(() => {});
+    }, 5000);
+
     return () => {
       clearInterval(capPoll);
+      clearInterval(activePoll);
       cleanupMedia();
       s.disconnect();
       socketRef.current = null;
@@ -1280,6 +1359,7 @@ export function RiderStoreProvider({ children }) {
     selectedQuote,
     nearbyCaptains,
     liveCaptainLocation,
+    lastMovedCaptain,
     activeRide,
     chatMessages,
     sendChatMessage,

@@ -5,7 +5,7 @@ const captainService = require('../services/captain.service');
 const rideService = require('../services/ride.service');
 const blacklistTokenModel = require('../models/blacklistToken.model');
 const { extractToken } = require('../middlewares/auth.middleware');
-const { sendMessageToSocketId, syncCaptainVehicleRoom } = require('../socket');
+const { sendToUser, syncCaptainVehicleRoom, broadcastCaptainLocation } = require('../socket');
 const { expandVehicleTypes } = require('../utils/vehicleTypes');
 
 const COOKIE_OPTS = {
@@ -126,6 +126,27 @@ module.exports.updateCaptainStatus = async (req, res, next) => {
             { new: true }
         );
         return res.status(200).json({ captain: captain.toSafeJSON() });
+    } catch (err) {
+        return next(err);
+    }
+};
+
+module.exports.updateCaptainLocation = async (req, res, next) => {
+    try {
+        const errors = validationResult(req);
+        if (!errors.isEmpty()) {
+            return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
+        }
+        const { location, heading, accuracy, progress } = req.body || {};
+        const payload = await broadcastCaptainLocation({
+            captainId: req.captain._id,
+            ltd: location.ltd,
+            lng: location.lng,
+            heading,
+            accuracy,
+            progress,
+        });
+        return res.status(200).json({ ok: true, payload });
     } catch (err) {
         return next(err);
     }
@@ -297,10 +318,10 @@ module.exports.sendCaptainMessage = async (req, res, next) => {
             text,
         });
 
-        if (ride?.user?.socketId) {
-            sendMessageToSocketId(ride.user.socketId, {
-                event: 'ride-message',
-                data: { rideId: ride._id, msg },
+        if (ride?.user) {
+            sendToUser(ride.user._id || ride.user, 'ride-message', {
+                rideId: ride._id,
+                msg,
             });
         }
         return res.status(201).json({ msg });

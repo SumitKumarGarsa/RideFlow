@@ -32,6 +32,13 @@ router.post(
 router.get('/profile', authMiddleware.authCaptain, captainController.getCaptainProfile);
 router.patch('/profile', authMiddleware.authCaptain, captainController.updateCaptainProfile);
 router.patch('/status', authMiddleware.authCaptain, captainController.updateCaptainStatus);
+router.patch(
+    '/location',
+    authMiddleware.authCaptain,
+    body('location.ltd').isFloat({ min: -90, max: 90 }).withMessage('Invalid latitude'),
+    body('location.lng').isFloat({ min: -180, max: 180 }).withMessage('Invalid longitude'),
+    captainController.updateCaptainLocation
+);
 router.get('/pending-rides', authMiddleware.authCaptain, captainController.getPendingRides);
 router.get('/active-ride', authMiddleware.authCaptain, captainController.getActiveRideForCaptain);
 router.get('/history', authMiddleware.authCaptain, captainController.getCaptainHistory);

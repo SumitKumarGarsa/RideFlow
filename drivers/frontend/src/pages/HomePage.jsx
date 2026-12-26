@@ -1,7 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Radio,
-  Square,
   CheckCircle2,
   MapPin,
   MessageSquare,
@@ -31,7 +29,7 @@ export default function HomePage() {
     activeRide,
     earningsData,
     chatMessages,
-    isStreamingGps,
+    gpsState,
     toggleOnlineStatus,
     acceptRide,
     skipRide,
@@ -42,7 +40,6 @@ export default function HomePage() {
     setReviewTarget,
     sendMessage,
     startCall,
-    toggleStreamGps,
     refreshData,
   } = useCaptainStore();
 
@@ -54,6 +51,19 @@ export default function HomePage() {
   const [starting, setStarting] = useState(false);
 
   const isOnline = captain?.status === 'active';
+  const gpsBlocked = gpsState?.status === 'blocked-http' || gpsState?.status === 'denied' || gpsState?.status === 'error';
+  const gpsBadge =
+    gpsState?.status === 'live'
+      ? `GPS live${gpsState.accuracyM != null ? ` · ±${gpsState.accuracyM}m` : ''}`
+      : gpsState?.status === 'waiting'
+      ? 'Acquiring GPS…'
+      : gpsState?.status === 'blocked-http'
+      ? 'GPS blocked on HTTP'
+      : gpsState?.status === 'denied'
+      ? 'Location permission denied'
+      : gpsState?.status === 'error'
+      ? 'GPS signal lost'
+      : null;
 
   // Auto-minimize rider details when ride is accepted or trip starts so driver has full map view
   useEffect(() => {
@@ -129,6 +139,11 @@ export default function HomePage() {
                     <div className="text-[14px] font-extrabold truncate tabular-nums">
                       {activeRide.user?.fullname?.firstname || 'Rider'} · {formatINR(activeRide.fare)}
                     </div>
+                    {gpsBadge && (
+                      <div className={`text-[10.5px] font-semibold truncate tabular-nums ${gpsBlocked ? 'text-danger' : 'text-[var(--ink-muted)]'}`}>
+                        {gpsBadge}
+                      </div>
+                    )}
                   </div>
                 </button>
 
@@ -189,6 +204,16 @@ export default function HomePage() {
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" /> Complete Trip · {formatINR(activeRide.fare)}
                 </button>
+              )}
+              {gpsBlocked && gpsState?.message && (
+                <div className="px-3 py-2 rounded-lg bg-danger-light text-danger border border-danger-border dark:bg-[#2A1515] dark:text-[#FCA5A5] dark:border-[#5C2424] text-[11px] font-semibold leading-snug">
+                  {gpsState.message}
+                  {gpsState.status === 'blocked-http' && (
+                    <div className="mt-1 font-mono text-[10px] opacity-90">
+                      Add {window.location.origin} in chrome://flags/#unsafely-treat-insecure-origin-as-secure
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           ) : (
@@ -278,40 +303,19 @@ export default function HomePage() {
                   )}
                 </div>
 
-                {/* Real-Time GPS Emitter + WebRTC Call + Chat */}
-                <div className={`grid gap-2 ${activeRide.status === 'arrived' ? 'grid-cols-2' : 'grid-cols-3'}`}>
-                  {(activeRide.status === 'accepted' || activeRide.status === 'ongoing') && (
-                    <button
-                      type="button"
-                      onClick={toggleStreamGps}
-                      className={`py-2.5 px-2 rounded-xl text-[11.5px] font-bold border inline-flex items-center justify-center gap-1 transition-colors ${
-                        isStreamingGps
-                          ? 'bg-danger-light text-danger border-danger-border'
-                          : 'bg-transit-light text-transit border-transit-border'
-                      }`}
-                    >
-                      {isStreamingGps ? (
-                        <>
-                          <Square className="w-3 h-3 fill-current" /> Stop GPS
-                        </>
-                      ) : (
-                        <>
-                          <Radio className="w-3.5 h-3.5" /> Live GPS
-                        </>
-                      )}
-                    </button>
-                  )}
+                {/* WebRTC Call + Chat (live GPS streams automatically while online) */}
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={startCall}
-                    className="py-2.5 px-2 rounded-xl rf-btn-secondary text-[11.5px] font-bold inline-flex items-center justify-center gap-1"
+                    className="py-2.5 px-2 rounded-xl rf-btn-secondary text-[12px] font-bold inline-flex items-center justify-center gap-1.5"
                   >
-                    <Phone className="w-3.5 h-3.5" /> Call
+                    <Phone className="w-3.5 h-3.5" /> Call Rider
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowChat((v) => !v)}
-                    className="py-2.5 px-2 rounded-xl rf-btn-secondary text-[11.5px] font-bold inline-flex items-center justify-center gap-1"
+                    className="py-2.5 px-2 rounded-xl rf-btn-secondary text-[12px] font-bold inline-flex items-center justify-center gap-1.5"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
                     Chat ({chatMessages.length})

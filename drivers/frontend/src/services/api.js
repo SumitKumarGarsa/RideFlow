@@ -42,6 +42,7 @@ export const captainApi = {
   updateProfile: (payload) => apiClient.patch('/captains/profile', payload),
   updateDocuments: (key, number) => apiClient.patch('/captains/documents', { key, number }),
   setStatus: (status) => apiClient.patch('/captains/status', { status }),
+  updateLocation: (payload) => apiClient.patch('/captains/location', payload),
   getPendingRides: () => apiClient.get('/captains/pending-rides'),
   getActiveRide: () => apiClient.get('/captains/active-ride'),
   getHistory: () => apiClient.get('/captains/history'),

@@ -495,19 +495,36 @@ test('JWT-authenticated Socket.IO broadcasts GPS, rejects unauth sockets, relays
     await req('POST', '/rides/confirm', { token: regCap.data.token, body: { rideId } });
 
     const riderSocket = ioClient(baseUrl, { transports: ['websocket'], auth: { token: regRider.data.token } });
+    const riderSocketTab2 = ioClient(baseUrl, { transports: ['websocket'], auth: { token: regRider.data.token } });
     const capSocket = ioClient(baseUrl, { transports: ['websocket'], auth: { token: regCap.data.token } });
     const outsiderSocket = ioClient(baseUrl, { transports: ['websocket'], auth: { token: regOutsider.data.token } });
     await Promise.all([
         new Promise((resolve) => riderSocket.on('connect', resolve)),
+        new Promise((resolve) => riderSocketTab2.on('connect', resolve)),
         new Promise((resolve) => capSocket.on('connect', resolve)),
         new Promise((resolve) => outsiderSocket.on('connect', resolve)),
     ]);
     await new Promise((resolve) => setTimeout(resolve, 150));
 
-    // 1. Live GPS relay
+    // 1. Live GPS relay hits ALL open tabs/devices of the assigned rider simultaneously
     const receivedPromise = new Promise((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Timed out waiting for captain-location-update')), 3000);
         riderSocket.once('captain-location-update', (payload) => {
+            clearTimeout(timeout);
+            resolve(payload);
+        });
+    });
+    const receivedTab2Promise = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for tab2 captain-location-update')), 3000);
+        riderSocketTab2.once('captain-location-update', (payload) => {
+            clearTimeout(timeout);
+            resolve(payload);
+        });
+    });
+
+    const movedPromise = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for captain-moved')), 3000);
+        outsiderSocket.once('captain-moved', (payload) => {
             clearTimeout(timeout);
             resolve(payload);
         });
@@ -520,14 +537,49 @@ test('JWT-authenticated Socket.IO broadcasts GPS, rejects unauth sockets, relays
         progress: 0.4,
     });
 
-    const gps = await receivedPromise;
+    const [gps, gps2, moved] = await Promise.all([receivedPromise, receivedTab2Promise, movedPromise]);
+    assert.equal(gps2.location.ltd, 28.635, 'second rider tab/device must also receive live GPS');
+    assert.equal(moved.captainId, capId, 'connected riders must also receive live fleet captain-moved event');
+    riderSocketTab2.disconnect();
     assert.equal(gps.rideId, rideId);
     assert.equal(gps.captainId, capId);
     assert.equal(gps.location.ltd, 28.635);
     assert.equal(gps.location.lng, 77.219);
     assert.equal(gps.progress, 0.4);
     assert.ok(gps.distanceKm > 0);
+    assert.ok(typeof gps.distanceM === 'number' && gps.distanceM > 0);
     assert.ok(typeof gps.heading === 'number');
+
+    // 1b. HTTP PATCH /captains/location fallback validation, role guard, and socket fanout
+    const badHttpGps = await req('PATCH', '/captains/location', {
+        token: regCap.data.token,
+        body: { location: { ltd: 999, lng: 77.22 } },
+    });
+    assert.equal(badHttpGps.status, 400, 'out-of-range latitude must return 400');
+
+    const riderHttpGps = await req('PATCH', '/captains/location', {
+        token: regRider.data.token,
+        body: { location: { ltd: 28.63, lng: 77.22 } },
+    });
+    assert.equal(riderHttpGps.status, 403, 'rider must not call captain location endpoint');
+
+    const httpGpsEvtPromise = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for HTTP-relayed captain-location-update')), 3000);
+        riderSocket.once('captain-location-update', (payload) => {
+            clearTimeout(timeout);
+            resolve(payload);
+        });
+    });
+    const httpGpsRes = await req('PATCH', '/captains/location', {
+        token: regCap.data.token,
+        body: { location: { ltd: 28.633, lng: 77.218 }, accuracy: 8 },
+    });
+    assert.equal(httpGpsRes.status, 200);
+    assert.equal(httpGpsRes.data.ok, true);
+    const httpGpsEvt = await httpGpsEvtPromise;
+    assert.equal(httpGpsEvt.location.ltd, 28.633);
+    assert.equal(httpGpsEvt.accuracyM, 8);
+    assert.ok(typeof httpGpsEvt.distanceM === 'number');
 
     // 2. Outsider cannot inject WebRTC call offer into someone else's ride
     const callErrPromise = new Promise((resolve, reject) => {
