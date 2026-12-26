@@ -158,7 +158,7 @@ function speakRideFlowGreeting(targetRole = 'captain') {
   if (tuneMuted || typeof window === 'undefined' || !window.speechSynthesis) return;
   try {
     window.speechSynthesis.cancel();
-    const who = targetRole === 'captain' ? 'your Sarathi' : 'your rider';
+    const who = targetRole === 'captain' ? 'your Sarathi' : 'your Yatri';
     const utter = new SpeechSynthesisUtterance(
       `Welcome to RideFlow. Please stay on the line while we connect you safely to ${who}.`
     );

@@ -120,11 +120,11 @@ export default function UserSignup() {
           </p>
         </motion.div>
 
-        <div className="text-[12px] text-[var(--ink-muted)]">RideFlow Rider Portal</div>
+        <div className="text-[12px] text-[var(--ink-muted)]">RideFlow Yatri Portal</div>
       </div>
 
       <div className="hidden lg:flex flex-col justify-between p-14 bg-[var(--bg-stone)] border-l rf-divider rf-bg-grid">
-        <div className="text-[12px] font-bold uppercase tracking-[0.08em] text-[var(--ink-muted)]">Rider First</div>
+        <div className="text-[12px] font-bold uppercase tracking-[0.08em] text-[var(--ink-muted)]">Yatri First</div>
         <div className="space-y-5 max-w-md">
           <h2 className="text-[36px] font-extrabold tracking-[-0.035em] leading-[1.08]">One app for every daily commute.</h2>
           <div className="space-y-3 text-[14px] text-[var(--ink-soft)]">

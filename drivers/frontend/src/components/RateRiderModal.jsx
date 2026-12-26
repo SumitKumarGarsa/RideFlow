@@ -23,7 +23,7 @@ export default function RateRiderModal({ ride, onClose }) {
 
   const riderName =
     `${ride.user?.fullname?.firstname || ''} ${ride.user?.fullname?.lastname || ''}`.trim() ||
-    'Passenger';
+    'Yatri';
 
   const toggleTag = (tag) => {
     setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
@@ -50,7 +50,7 @@ export default function RateRiderModal({ ride, onClose }) {
         <div className="flex items-center justify-between">
           <div>
             <div className="text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
-              Passenger Feedback
+              Yatri Feedback
             </div>
             <h3 className="text-[18px] font-extrabold">Rate {riderName}</h3>
           </div>
@@ -70,7 +70,7 @@ export default function RateRiderModal({ ride, onClose }) {
               <button
                 key={star}
                 type="button"
-                aria-label={`Rate passenger ${star} ${star === 1 ? 'star' : 'stars'}`}
+                aria-label={`Rate Yatri ${star} ${star === 1 ? 'star' : 'stars'}`}
                 onMouseEnter={() => setHover(star)}
                 onMouseLeave={() => setHover(0)}
                 onClick={() => setRating(star)}
@@ -114,7 +114,7 @@ export default function RateRiderModal({ ride, onClose }) {
           maxLength={400}
           value={review}
           onChange={(e) => setReview(e.target.value)}
-          placeholder="Write feedback about passenger behavior (optional)…"
+          placeholder="Write feedback about Yatri behavior (optional)…"
           className="rf-input w-full px-3.5 py-2.5 rounded-xl text-[13px] resize-none"
         />
 

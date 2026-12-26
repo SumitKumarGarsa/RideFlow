@@ -90,7 +90,7 @@ export default function CaptainLayout({ children, fullBleed = false }) {
             rel="noreferrer"
             className="hidden lg:inline-flex items-center px-2.5 py-1.5 rounded-lg text-[12px] font-semibold text-[var(--ink-soft)] hover:text-[var(--ink)] hover:bg-[var(--bg-stone)]"
           >
-            Rider App
+            Yatri App
           </a>
 
           <button
@@ -109,8 +109,12 @@ export default function CaptainLayout({ children, fullBleed = false }) {
               aria-label="Edit Sarathi profile"
               className="h-8 pl-1 pr-2 rounded-full rf-btn-secondary inline-flex items-center gap-1.5 text-[12px] font-semibold"
             >
-              <span className="w-6 h-6 rounded-full bg-[var(--ink)] text-[var(--bg)] flex items-center justify-center text-[10px] font-bold">
-                {initials}
+              <span className="w-6 h-6 rounded-full bg-[var(--ink)] text-[var(--bg)] flex items-center justify-center text-[10px] font-bold overflow-hidden shrink-0">
+                {captain.avatar ? (
+                  <img src={captain.avatar} alt={captain.fullname?.firstname || 'Sarathi'} className="w-full h-full object-cover" />
+                ) : (
+                  initials
+                )}
               </span>
               <span className="hidden sm:inline max-w-[82px] truncate">
                 {captain.fullname?.firstname || 'Profile'}

@@ -731,9 +731,9 @@ export default function SearchPanel() {
                   <input
                     id="other-name"
                     name="otherName"
-                    aria-label="Passenger name"
+                    aria-label="Yatri name"
                     type="text"
-                    placeholder="Passenger name"
+                    placeholder="Yatri name"
                     value={rideForOther.name}
                     onChange={(e) =>
                       setRideForOther({ enabled: true, name: e.target.value, phone: rideForOther.phone })
@@ -743,7 +743,7 @@ export default function SearchPanel() {
                   <input
                     id="other-phone"
                     name="otherPhone"
-                    aria-label="Passenger phone"
+                    aria-label="Yatri phone"
                     type="tel"
                     placeholder="+91 phone number"
                     value={rideForOther.phone}

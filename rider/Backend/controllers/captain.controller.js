@@ -87,7 +87,19 @@ module.exports.updateCaptainProfile = async (req, res, next) => {
         const captain = await captainModel.findById(req.captain._id);
         if (!captain) return res.status(404).json({ message: 'Captain not found' });
 
-        const { fullname, email, phone, vehicle } = req.body;
+        const {
+            fullname,
+            email,
+            phone,
+            avatar,
+            city,
+            bio,
+            languages,
+            emergencyContact,
+            payoutDetails,
+            preferences,
+            vehicle,
+        } = req.body;
         if (fullname?.firstname !== undefined) {
             const first = String(fullname.firstname || '').trim();
             if (first.length < 2) {
@@ -111,6 +123,62 @@ module.exports.updateCaptainProfile = async (req, res, next) => {
         }
         if (phone !== undefined) {
             captain.phone = String(phone || '').trim().slice(0, 20);
+        }
+        if (avatar !== undefined) {
+            const img = String(avatar || '');
+            if (img && !/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(img)) {
+                return res.status(400).json({ message: 'Avatar must be a valid JPEG, PNG, or WebP image' });
+            }
+            if (img.length > 350000) {
+                return res.status(400).json({ message: 'Avatar image is too large (max ~250 KB)' });
+            }
+            captain.avatar = img;
+        }
+        if (city !== undefined) {
+            captain.city = String(city || '').trim().slice(0, 80);
+        }
+        if (bio !== undefined) {
+            captain.bio = String(bio || '').trim().slice(0, 220);
+        }
+        if (Array.isArray(languages)) {
+            captain.languages = languages
+                .map((l) => String(l || '').trim())
+                .filter(Boolean)
+                .slice(0, 8);
+        }
+        if (emergencyContact && typeof emergencyContact === 'object') {
+            captain.emergencyContact = {
+                name: String(emergencyContact.name || '').trim().slice(0, 80),
+                relation: String(emergencyContact.relation || 'Family').trim().slice(0, 40),
+                phone: String(emergencyContact.phone || '').trim().slice(0, 20),
+            };
+        }
+        if (payoutDetails && typeof payoutDetails === 'object') {
+            const upi = String(payoutDetails.upiId || '').trim().slice(0, 80);
+            if (upi && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(upi)) {
+                return res.status(400).json({ message: 'Please enter a valid UPI ID (e.g. name@upi)' });
+            }
+            const ifsc = String(payoutDetails.ifsc || '').toUpperCase().trim().slice(0, 11);
+            if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+                return res.status(400).json({ message: 'Please enter a valid 11-character IFSC code' });
+            }
+            const accRaw = String(payoutDetails.accountLast4 || '').replace(/\D/g, '');
+            captain.payoutDetails = {
+                accountHolder: String(payoutDetails.accountHolder || '').trim().slice(0, 80),
+                upiId: upi,
+                bankName: String(payoutDetails.bankName || '').trim().slice(0, 80),
+                accountLast4: accRaw.slice(-4),
+                ifsc,
+            };
+        }
+        if (preferences && typeof preferences === 'object') {
+            const keys = ['acceptCash', 'acceptRentals', 'acceptOutstation', 'nightShift', 'longTripsOnly', 'voiceAlerts'];
+            captain.preferences = captain.preferences || {};
+            for (const k of keys) {
+                if (typeof preferences[k] === 'boolean') {
+                    captain.preferences[k] = preferences[k];
+                }
+            }
         }
         if (vehicle) {
             const allowedTypes = ['moto', 'motorcycle', 'auto', 'ev', 'go', 'car', 'premier', 'xl'];
@@ -410,6 +478,31 @@ module.exports.updateDocuments = async (req, res, next) => {
         await captain.save();
         syncCaptainVehicleRoom(captain._id, captain.vehicle?.vehicleType);
         return res.status(200).json({ captain: captain.toSafeJSON() });
+    } catch (err) {
+        return next(err);
+    }
+};
+
+module.exports.changeCaptainPassword = async (req, res, next) => {
+    try {
+        const errors = validationResult(req);
+        if (!errors.isEmpty()) {
+            return res.status(400).json({ message: errors.array()[0].msg, errors: errors.array() });
+        }
+        const { currentPassword, newPassword } = req.body;
+        const captain = await captainModel.findById(req.captain._id).select('+password');
+        if (!captain) return res.status(404).json({ message: 'Captain not found' });
+
+        const ok = await captain.comparePassword(String(currentPassword || ''));
+        if (!ok) {
+            return res.status(401).json({ message: 'Current password is incorrect' });
+        }
+        if (currentPassword === newPassword) {
+            return res.status(400).json({ message: 'New password must be different from current password' });
+        }
+        captain.password = await captainModel.hashPassword(String(newPassword));
+        await captain.save();
+        return res.status(200).json({ message: 'Password updated successfully' });
     } catch (err) {
         return next(err);
     }

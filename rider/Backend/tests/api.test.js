@@ -122,11 +122,47 @@ test('auth, security, wallet, paylater, and full non-auto-completing ride lifecy
 
     const capEdit = await req('PATCH', '/captains/profile', {
         token: cap1Token,
-        body: { fullname: { firstname: 'Rajesh', lastname: 'Verma' }, phone: '+91 90000 11111' },
+        body: {
+            fullname: { firstname: 'Rajesh', lastname: 'Verma' },
+            phone: '+91 90000 11111',
+            city: 'Jaipur',
+            bio: 'Safe and punctual city rides',
+            languages: ['Hindi', 'English'],
+            emergencyContact: { name: 'Suresh Verma', relation: 'Brother', phone: '+91 90000 22222' },
+            payoutDetails: { accountHolder: 'Rajesh Verma', upiId: 'rajesh@upi', bankName: 'HDFC Bank', accountLast4: '4321', ifsc: 'HDFC0001234' },
+            preferences: { acceptCash: true, nightShift: true },
+        },
     });
     assert.equal(capEdit.status, 200);
     assert.equal(capEdit.data.captain.fullname.lastname, 'Verma');
     assert.equal(capEdit.data.captain.phone, '+91 90000 11111');
+    assert.equal(capEdit.data.captain.city, 'Jaipur');
+    assert.equal(capEdit.data.captain.payoutDetails.upiId, 'rajesh@upi');
+    assert.equal(capEdit.data.captain.emergencyContact.name, 'Suresh Verma');
+    assert.equal(capEdit.data.captain.preferences.nightShift, true);
+
+    const badUpi = await req('PATCH', '/captains/profile', {
+        token: cap1Token,
+        body: { payoutDetails: { upiId: 'invalid-upi' } },
+    });
+    assert.equal(badUpi.status, 400);
+
+    const badPwd = await req('POST', '/captains/change-password', {
+        token: cap1Token,
+        body: { currentPassword: 'wrongpassword', newPassword: 'newpassword123' },
+    });
+    assert.equal(badPwd.status, 401);
+
+    const chgPwd = await req('POST', '/captains/change-password', {
+        token: cap1Token,
+        body: { currentPassword: 'password123', newPassword: 'newpassword123' },
+    });
+    assert.equal(chgPwd.status, 200);
+
+    const loginNewPwd = await req('POST', '/captains/login', {
+        body: { email: 'rajesh.cap@rideflow.in', password: 'newpassword123' },
+    });
+    assert.equal(loginNewPwd.status, 200);
 
     const topup = await req('POST', '/users/wallet/topup', {
         token: riderToken,

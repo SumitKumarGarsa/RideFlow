@@ -189,7 +189,7 @@ export function CaptainStoreProvider({ children }) {
       if (currentRideId) {
         socketRef.current?.emit('call:recording-state', { rideId: currentRideId, recording: true });
       }
-      toast('Recording started — rider notified', 'neutral');
+      toast('Recording started — Yatri notified', 'neutral');
     } catch (err) {
       if (audioCtxRef.current) {
         audioCtxRef.current.close().catch(() => {});
@@ -286,7 +286,7 @@ export function CaptainStoreProvider({ children }) {
       return;
     }
     const rideId = activeRide._id;
-    const peerName = `${activeRide.user?.fullname?.firstname || ''} ${activeRide.user?.fullname?.lastname || ''}`.trim() || 'Rider';
+    const peerName = `${activeRide.user?.fullname?.firstname || ''} ${activeRide.user?.fullname?.lastname || ''}`.trim() || 'Yatri';
     setCallState({ rideId, peerName, status: 'calling', muted: false, error: null });
     try {
       const pc = await createPeerConnection(rideId);
@@ -480,7 +480,7 @@ export function CaptainStoreProvider({ children }) {
     s.on('call:incoming', ({ rideId, sdp, fromName }) => {
       pendingOfferRef.current = { rideId, sdp };
       pendingIceRef.current = [];
-      setCallState({ rideId, peerName: fromName || 'Rider', status: 'incoming', muted: false, error: null });
+      setCallState({ rideId, peerName: fromName || 'Yatri', status: 'incoming', muted: false, error: null });
     });
 
     s.on('call:answered', async ({ sdp }) => {
@@ -521,7 +521,7 @@ export function CaptainStoreProvider({ children }) {
 
     s.on('call:recording-state', ({ recording }) => {
       setCallState((prev) => (prev ? { ...prev, peerRecording: Boolean(recording) } : prev));
-      if (recording) toast('Rider started recording this call', 'neutral');
+      if (recording) toast('Yatri started recording this call', 'neutral');
     });
 
     s.on('call:error', ({ message }) => {
@@ -544,7 +544,7 @@ export function CaptainStoreProvider({ children }) {
     s.on('ride-cancelled', ({ reason }) => {
       setActiveRide(null);
       setChatMessages([]);
-      toast(`Rider cancelled: ${reason || 'Cancelled'}`, 'danger');
+      toast(`Yatri cancelled: ${reason || 'Cancelled'}`, 'danger');
       refreshData();
     });
 
@@ -646,7 +646,7 @@ export function CaptainStoreProvider({ children }) {
     try {
       const res = await captainApi.markArrived(activeRide._id);
       setActiveRide(res.data);
-      toast('Rider notified — ask for 4-digit PIN', 'transit');
+      toast('Yatri notified — ask for 4-digit PIN', 'transit');
     } catch (err) {
       toast(err.response?.data?.message || 'Could not mark arrived', 'danger');
       refreshData();
@@ -695,7 +695,7 @@ export function CaptainStoreProvider({ children }) {
         setActiveRide(null);
         setChatMessages([]);
         toast(
-          reportedBehavior ? 'Ride cancelled & passenger behavior flagged' : 'Ride cancelled',
+          reportedBehavior ? 'Ride cancelled & Yatri behavior flagged' : 'Ride cancelled',
           'danger'
         );
         refreshData();
@@ -712,7 +712,7 @@ export function CaptainStoreProvider({ children }) {
     async (rideId, rating, review, tags) => {
       try {
         await captainApi.rateRider({ rideId, rating, review, tags });
-        toast('Passenger review saved', 'transit');
+        toast('Yatri review saved', 'transit');
         refreshData();
         return true;
       } catch (err) {

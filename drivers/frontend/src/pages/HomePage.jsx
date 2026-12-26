@@ -111,11 +111,11 @@ export default function HomePage() {
                 type="button"
                 onClick={() => setDetailsExpanded(true)}
                 className="w-full flex flex-col items-center justify-center gap-0.5 py-0.5 text-[var(--ink-muted)] hover:text-[var(--ink)]"
-                aria-label="Expand rider details"
+                aria-label="Expand Yatri details"
               >
                 <span className="w-10 h-1 rounded-full bg-[var(--line-strong)]" />
                 <span className="text-[10px] font-semibold inline-flex items-center gap-0.5">
-                  Show rider details <ChevronUp className="w-3 h-3" />
+                  Show Yatri details <ChevronUp className="w-3 h-3" />
                 </span>
               </button>
 
@@ -138,7 +138,7 @@ export default function HomePage() {
                         : 'Trip in progress'}
                     </div>
                     <div className="text-[14px] font-extrabold truncate tabular-nums">
-                      {activeRide.user?.fullname?.firstname || 'Rider'} · {formatINR(activeRide.fare)}
+                      {activeRide.user?.fullname?.firstname || 'Yatri'} · {formatINR(activeRide.fare)}
                     </div>
                     {gpsBadge && (
                       <div className={`text-[10.5px] font-semibold truncate tabular-nums ${gpsBlocked ? 'text-danger' : 'text-[var(--ink-muted)]'}`}>
@@ -152,7 +152,7 @@ export default function HomePage() {
                   <button
                     type="button"
                     onClick={startCall}
-                    aria-label="Call rider"
+                    aria-label="Call Yatri"
                     className="w-9 h-9 rounded-xl rf-btn-secondary flex items-center justify-center"
                   >
                     <Phone className="w-4 h-4" />
@@ -160,7 +160,7 @@ export default function HomePage() {
                   <button
                     type="button"
                     onClick={() => setShowChat(true)}
-                    aria-label="Chat with rider"
+                    aria-label="Chat with Yatri"
                     className="relative w-9 h-9 rounded-xl rf-btn-secondary flex items-center justify-center"
                   >
                     <MessageSquare className="w-4 h-4" />
@@ -194,7 +194,7 @@ export default function HomePage() {
                   onClick={() => setDetailsExpanded(true)}
                   className="w-full py-2.5 rounded-xl bg-transit text-white text-[13px] font-bold inline-flex items-center justify-center gap-1.5"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5" /> Enter Rider Start PIN
+                  <ShieldCheck className="w-3.5 h-3.5" /> Enter Yatri Start PIN
                 </button>
               )}
               {activeRide.status === 'ongoing' && (
@@ -224,7 +224,7 @@ export default function HomePage() {
                 type="button"
                 onClick={() => setDetailsExpanded(false)}
                 className="w-full -mt-2 mb-1 py-1 flex items-center justify-center gap-1 text-[11px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)]"
-                aria-label="Minimize rider details to view map"
+                aria-label="Minimize Yatri details to view map"
               >
                 <ChevronDown className="w-3.5 h-3.5" /> Minimize to view map
               </button>
@@ -287,7 +287,7 @@ export default function HomePage() {
                     {activeRide.status === 'accepted'
                       ? 'Heading to pickup'
                       : activeRide.status === 'arrived'
-                      ? 'Waiting for rider PIN'
+                      ? 'Waiting for Yatri PIN'
                       : 'Trip in progress'}
                   </span>
                   <span className="font-mono text-[11px] font-bold text-[var(--ink-muted)]">
@@ -342,7 +342,7 @@ export default function HomePage() {
                     onClick={startCall}
                     className="py-2.5 px-2 rounded-xl rf-btn-secondary text-[12px] font-bold inline-flex items-center justify-center gap-1.5"
                   >
-                    <Phone className="w-3.5 h-3.5" /> Call Rider
+                    <Phone className="w-3.5 h-3.5" /> Call Yatri
                   </button>
                   <button
                     type="button"
@@ -368,7 +368,7 @@ export default function HomePage() {
                 {activeRide.status === 'arrived' && (
                   <form onSubmit={handleStart} className="space-y-2.5">
                     <label htmlFor="ride-otp-input" className="block text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
-                      Enter Rider 4-Digit Start PIN
+                      Enter Yatri 4-Digit Start PIN
                     </label>
                     <input
                       id="ride-otp-input"
@@ -428,7 +428,7 @@ export default function HomePage() {
                   <div className="p-5 rounded-xl border border-dashed rf-divider text-center space-y-3">
                     <div className="text-[14px] font-bold">You are currently offline</div>
                     <p className="text-[12px] text-[var(--ink-muted)]">
-                      Go online to receive live ride requests from riders.
+                      Go online to receive live ride requests from Yatris.
                     </p>
                     <button
                       type="button"
@@ -455,7 +455,7 @@ export default function HomePage() {
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="text-[13.5px] font-extrabold">
-                                {r.user?.fullname?.firstname || 'Rider'}
+                                {r.user?.fullname?.firstname || 'Yatri'}
                               </span>
                               <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--bg)] border rf-divider">
                                 {r.category} · {r.vehicleType}
@@ -523,7 +523,7 @@ export default function HomePage() {
             className="w-full sm:max-w-sm h-[65vh] sm:h-[460px] rounded-t-3xl sm:rounded-2xl rf-panel shadow-sheet flex flex-col overflow-hidden"
           >
             <div className="px-4 py-3 border-b rf-divider flex items-center justify-between">
-              <div className="font-bold text-[14px]">Chat with {activeRide.user?.fullname?.firstname || 'Rider'}</div>
+              <div className="font-bold text-[14px]">Chat with {activeRide.user?.fullname?.firstname || 'Yatri'}</div>
               <button type="button" onClick={() => setShowChat(false)} aria-label="Close chat">
                 <X className="w-4 h-4 text-[var(--ink-muted)]" />
               </button>
@@ -557,7 +557,7 @@ export default function HomePage() {
               <input
                 value={chatText}
                 onChange={(e) => setChatText(e.target.value)}
-                placeholder="Message rider…"
+                placeholder="Message Yatri…"
                 className="rf-input flex-1 px-3 py-2 rounded-xl text-[13px]"
               />
               <button

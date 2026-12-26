@@ -117,7 +117,7 @@ export default function CallModal() {
           {callState.peerRecording && (
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-danger-light text-danger border border-danger-border dark:bg-[#2A1515] dark:text-[#FCA5A5] dark:border-[#5C2424] text-[11px] font-bold">
               <span className="w-2 h-2 rounded-full bg-danger animate-pulse" />
-              Rider is recording this call
+              Yatri is recording this call
             </div>
           )}
 
@@ -134,7 +134,7 @@ export default function CallModal() {
             {(callState.peerName?.[0] || 'R').toUpperCase()}
           </div>
           <h3 className="text-[19px] font-extrabold text-[var(--ink)] pt-2">
-            {callState.peerName || 'Rider'}
+            {callState.peerName || 'Yatri'}
           </h3>
           <p
             className={`text-[13px] font-semibold tabular-nums ${
@@ -144,7 +144,7 @@ export default function CallModal() {
             {isIncoming
               ? 'Incoming masked voice call…'
               : callState.status === 'calling'
-              ? 'Connecting to rider…'
+              ? 'Connecting to Yatri…'
               : isConnected
               ? `Connected · ${formatElapsed(elapsed)}`
               : callState.error || 'Call ended'}

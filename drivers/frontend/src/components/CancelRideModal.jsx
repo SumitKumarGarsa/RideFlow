@@ -3,10 +3,10 @@ import { X, ShieldAlert } from 'lucide-react';
 import { useCaptainStore } from '../context/CaptainStoreContext';
 
 const REASONS = [
-  { label: 'Passenger was rude / abusive', flag: true },
+  { label: 'Yatri was rude / abusive', flag: true },
   { label: 'Safety concern', flag: true },
-  { label: 'Passenger not at pickup point', flag: false },
-  { label: 'Passenger asked to cancel', flag: false },
+  { label: 'Yatri not at pickup point', flag: false },
+  { label: 'Yatri asked to cancel', flag: false },
   { label: 'Vehicle issue / breakdown', flag: false },
 ];
 
@@ -52,9 +52,9 @@ export default function CancelRideModal({ onClose }) {
         <p className="text-[12.5px] text-[var(--ink-muted)]">
           Cancel your ride with{' '}
           <span className="font-bold text-[var(--ink)]">
-            {activeRide.user?.fullname?.firstname || 'Passenger'}
+            {activeRide.user?.fullname?.firstname || 'Yatri'}
           </span>
-          . The rider will be notified immediately.
+          . The Yatri will be notified immediately.
         </p>
 
         <div className="space-y-2">
@@ -96,7 +96,7 @@ export default function CancelRideModal({ onClose }) {
             onChange={(e) => setFlagBehavior(e.target.checked)}
             className="w-4 h-4 accent-[#B91C1C]"
           />
-          Flag passenger behavior in ride record
+          Flag Yatri behavior in ride record
         </label>
 
         <div className="grid grid-cols-2 gap-2 pt-1">

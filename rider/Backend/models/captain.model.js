@@ -30,6 +30,45 @@ const captainSchema = new mongoose.Schema(
             default: '',
             trim: true,
         },
+        avatar: {
+            type: String,
+            default: '',
+        },
+        city: {
+            type: String,
+            default: '',
+            trim: true,
+        },
+        bio: {
+            type: String,
+            default: '',
+            trim: true,
+            maxlength: 220,
+        },
+        languages: {
+            type: [String],
+            default: ['Hindi', 'English'],
+        },
+        emergencyContact: {
+            name: { type: String, default: '', trim: true },
+            relation: { type: String, default: 'Family', trim: true },
+            phone: { type: String, default: '', trim: true },
+        },
+        payoutDetails: {
+            accountHolder: { type: String, default: '', trim: true },
+            upiId: { type: String, default: '', trim: true },
+            bankName: { type: String, default: '', trim: true },
+            accountLast4: { type: String, default: '', trim: true },
+            ifsc: { type: String, default: '', uppercase: true, trim: true },
+        },
+        preferences: {
+            acceptCash: { type: Boolean, default: true },
+            acceptRentals: { type: Boolean, default: true },
+            acceptOutstation: { type: Boolean, default: true },
+            nightShift: { type: Boolean, default: false },
+            longTripsOnly: { type: Boolean, default: false },
+            voiceAlerts: { type: Boolean, default: true },
+        },
         password: {
             type: String,
             required: true,

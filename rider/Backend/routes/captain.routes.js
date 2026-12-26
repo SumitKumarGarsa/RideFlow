@@ -31,6 +31,13 @@ router.post(
 
 router.get('/profile', authMiddleware.authCaptain, captainController.getCaptainProfile);
 router.patch('/profile', authMiddleware.authCaptain, captainController.updateCaptainProfile);
+router.post(
+    '/change-password',
+    authMiddleware.authCaptain,
+    body('currentPassword').isString().notEmpty().withMessage('Current password is required'),
+    body('newPassword').isLength({ min: 6 }).withMessage('New password must be at least 6 characters long'),
+    captainController.changeCaptainPassword
+);
 router.patch('/status', authMiddleware.authCaptain, captainController.updateCaptainStatus);
 router.patch(
     '/location',

@@ -1074,7 +1074,7 @@ export function RiderStoreProvider({ children }) {
   );
 
   const cancelActiveOrSearch = useCallback(
-    async (reason = 'Cancelled by rider') => {
+    async (reason = 'Cancelled by Yatri') => {
       if (activeRide?._id) {
         try {
           await riderApi.cancelRide(activeRide._id, reason);

@@ -40,6 +40,7 @@ export const captainApi = {
   logout: () => apiClient.get('/captains/logout'),
   getProfile: () => apiClient.get('/captains/profile'),
   updateProfile: (payload) => apiClient.patch('/captains/profile', payload),
+  changePassword: (payload) => apiClient.post('/captains/change-password', payload),
   updateDocuments: (key, number) => apiClient.patch('/captains/documents', { key, number }),
   setStatus: (status) => apiClient.patch('/captains/status', { status }),
   updateLocation: (payload) => apiClient.patch('/captains/location', payload),

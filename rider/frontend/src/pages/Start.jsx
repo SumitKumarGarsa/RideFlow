@@ -226,7 +226,7 @@ export default function Start() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-[12.5px] text-[var(--ink-muted)]">
           <div className="flex items-center gap-3">
             <BrandMark size="sm" />
-            <span>· Full-Stack Rider Portal</span>
+            <span>· Full-Stack Yatri Portal</span>
           </div>
           <div className="flex items-center gap-5 font-semibold">
             <Link to="/home" className="hover:text-[var(--ink)]">Book Ride</Link>

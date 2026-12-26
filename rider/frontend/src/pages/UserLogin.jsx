@@ -134,7 +134,7 @@ export default function UserLogin() {
           </p>
         </motion.div>
 
-        <div className="text-[12px] text-[var(--ink-muted)]">RideFlow Rider Portal</div>
+        <div className="text-[12px] text-[var(--ink-muted)]">RideFlow Yatri Portal</div>
       </div>
 
       <div className="hidden lg:flex flex-col justify-between p-14 bg-[var(--bg-stone)] border-l rf-divider rf-bg-grid">
@@ -143,7 +143,7 @@ export default function UserLogin() {
           <h2 className="text-[36px] font-extrabold tracking-[-0.035em] leading-[1.08] text-[var(--ink)]">
             Transparent fares.
             <br />
-            Verified captains.
+            Verified Sarathis.
             <br />
             Zero noise.
           </h2>

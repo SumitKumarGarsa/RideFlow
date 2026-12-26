@@ -1,10 +1,9 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Radio, ShieldCheck, ExternalLink } from 'lucide-react';
+import { Radio, ShieldCheck } from 'lucide-react';
 import { useRiderStore } from '../../context/RiderStoreContext';
 import VehicleIcon from './VehicleIcon';
 import { formatINR } from '../../utils/fareEngine';
-import { DRIVER_APP_URL } from '../../services/api';
 
 export default function MatchingPanel() {
   const {
@@ -79,15 +78,6 @@ export default function MatchingPanel() {
       >
         Cancel request
       </button>
-
-      <a
-        href={DRIVER_APP_URL}
-        target="_blank"
-        rel="noreferrer"
-        className="text-center text-[11.5px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] inline-flex items-center justify-center gap-1"
-      >
-        Open Sarathi Portal to accept <ExternalLink className="w-3 h-3" />
-      </a>
     </div>
   );
 }

@@ -112,7 +112,7 @@ export default function TripsPage() {
                   {t.riderRating ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--ink-soft)]">
                       <Star className="w-3 h-3 fill-signal-dot text-signal-dot" />
-                      Rated rider {t.riderRating}/5
+                      Rated Yatri {t.riderRating}/5
                     </span>
                   ) : (
                     (t.status === 'completed' || t.status === 'cancelled') && (
@@ -121,7 +121,7 @@ export default function TripsPage() {
                         onClick={() => setReviewRide(t)}
                         className="mt-0.5 px-2.5 py-1 rounded-lg rf-btn-secondary text-[11px] font-bold"
                       >
-                        Review Rider
+                        Review Yatri
                       </button>
                     )
                   )}

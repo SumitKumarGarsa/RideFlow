@@ -47,7 +47,7 @@ export default function LoginPage() {
             <span className="font-extrabold text-[17px] tracking-[-0.03em]">RideFlow Sarathi</span>
           </div>
           <a href={RIDER_APP_URL} className="text-[12.5px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)]">
-            Rider App →
+            Yatri App →
           </a>
         </div>
 
